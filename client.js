@@ -22,7 +22,8 @@ import { createContactShadows } from './contact-shadows.js';
 import { CAR_HALF } from './shared/vehicles.js';
 import { FIREBASE_WEB, SIGNIN_PAGE, discoverFirebase } from './shared/firebase-web.js';
 import { t, LANGS, CORE_LANGS, getLang, setLang, detectLang, setTouch } from './shared/i18n.js';
-import { ECONOMY, itemById, rotationAt } from './shared/shop.js';
+import { ECONOMY, SHOP, itemById, rotationAt } from './shared/shop.js';
+import { PAYWALL_ENABLED } from './shared/entitlements.js';
 import { P2PHostSocket, P2PGuestSocket, p2pErrorKey, validCode } from './p2p.js';
 import { createVoice } from './voice.js';
 import { ONLINE_SERVERS } from './shared/servers.js';
@@ -33,6 +34,9 @@ const carLook = { yaw: 0, pitch: 0 };
 import { canSlide, slideRecoverStance } from './shared/physics.js';
 import { minimapVisible, minimapMarkers, drawMinimap, landmarks as mmLandmarks, MINIMAP_HZ, unproject as mmToWorld } from './shared/minimap.js';
 import { checkForUpdate, APP_VERSION } from './update-check.js';
+import { createDeleteDialog, requestAccountDelete, deleteAuthorization, clearAccountStorage, deleteErrorKey } from './account-delete.js';
+import { nextOverlay } from './shared/overlay-order.js';
+import { glowMaterial, puffMaterial, bindOpacity, disposeOwnedMaterials, releaseRenderer } from './fx-materials.js';
 import { createCoach } from './coach.js';
 import { createMusic } from './music.js';
 import { GRAPPLE, grapplePull, grappleCharges } from './shared/grapple.js';
@@ -60,7 +64,7 @@ const CAR_ICON={
 const carPrompt=document.createElement('div');carPrompt.id='car-prompts';document.body.append(carPrompt);
 const mkCarBtn=(cls)=>{const b=document.createElement('button');b.type='button';b.className='car-p '+cls;b.hidden=true;carPrompt.append(b);return b;};
 const carDriveBtn=mkCarBtn('drive'),carRideBtn=mkCarBtn('ride');
-const paintCarBtn=(b,key,icon,label)=>{const k=key+icon+label+isTouch;if(b.dataset.k===k)return;b.dataset.k=k;b.innerHTML=(isTouch?'':'<kbd>'+key+'</kbd>')+CAR_ICON[icon]+'<span></span>';b.querySelector('span').textContent=label;};
+const paintCarBtn=(b,key,icon,label)=>{const k=key+icon+label+isTouch;if(b.dataset.k===k)return;b.dataset.k=k;b.innerHTML=(isTouch?'':'<kbd>'+key+'</kbd>')+CAR_ICON[icon]+'<span></span>';b.querySelector('span').textContent=label;b.setAttribute('aria-label',label);};
 const rideCar=()=>{if(me.vehicle)return null;const c=vehicleVisuals.nearby(me.p,me.id);return c&&c.driver&&c.driver!==me.id&&!c.passenger&&!c.wrecked?c:null;};
 const driveCar=()=>{if(me.vehicle)return null;const c=vehicleVisuals.nearby(me.p,me.id);return c&&!c.driver?c:null;};
 carDriveBtn.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();net({t:'vehicleInteract',seat:me.vehicle?null:'driver'});});
@@ -111,7 +115,7 @@ const gunShop = { at: MAP.gunshop || null, open: false, cash: 0, vendor: null, c
 function itemNameEarly(it) { const l = gunItemLabel(it), base = t(l.key); return l.n ? t('loot.level', { item: base, n: l.n }) : base; }
 gunShop.view = gunShop.at ? buildGunShop(scene, gunShop.at, { signText: t('gunshop.sign'), gunModel, gearModel: (kind, lvl) => (kind === 'vest' ? buildVest(lvl) : buildHelmet(lvl)), items: GUN_ITEMS, label: itemNameEarly, shadows: false }) : null;
 const shopUi = document.createElement('div'); shopUi.id = 'gunshop'; shopUi.hidden = true;
-shopUi.innerHTML = '<div class="gs-panel" role="dialog" aria-modal="true"><div class="gs-head"><div><h2></h2><p class="gs-seller"></p></div><b class="gs-cash"></b><button type="button" class="gs-x">✕</button></div><div class="gs-tabs"></div><div class="gs-grid"></div><p class="gs-earn"></p></div>';
+shopUi.innerHTML = '<div class="gs-panel" role="dialog" aria-modal="true"><div class="gs-head"><div><h2></h2><p class="gs-seller"></p></div><b class="gs-cash"></b><button type="button" class="gs-x">✕</button></div><div class="gs-tabs"></div><div class="gs-grid"></div><p class="gs-earn"></p><button type="button" class="gs-back"></button></div>';
 document.body.appendChild(shopUi);
 const shopBtn = document.createElement('button'); shopBtn.type = 'button'; shopBtn.id = 'gunshop-btn'; shopBtn.hidden = true; document.body.appendChild(shopBtn);
 const cashHud = document.createElement('div'); cashHud.id = 'cash-hud'; cashHud.hidden = true; document.body.appendChild(cashHud);
@@ -121,6 +125,7 @@ function renderGunShop() {
   shopUi.querySelector('h2').textContent = t('gunshop.title'); shopUi.querySelector('.gs-seller').textContent = '“' + t('gunshop.seller') + '”';
   shopUi.querySelector('.gs-cash').textContent = t('gunshop.cash', { n: gunShop.cash }); shopUi.querySelector('.gs-earn').textContent = t('gunshop.earn');
   shopUi.querySelector('.gs-x').setAttribute('aria-label', t('gunshop.close'));
+  shopUi.querySelector('.gs-back').textContent = t('pause.back');
   const tabs = shopUi.querySelector('.gs-tabs'); tabs.replaceChildren();
   for (const cat of ['weapons', 'armor', 'supplies']) { const b = document.createElement('button'); b.type = 'button'; b.className = 'gs-tab' + (gunShop.cat === cat ? ' on' : ''); b.textContent = GS_ICON[cat] + ' ' + t('gunshop.cat.' + cat); b.onclick = () => { gunShop.cat = cat; renderGunShop(); }; tabs.appendChild(b); }
   const grid = shopUi.querySelector('.gs-grid'); grid.replaceChildren();
@@ -134,15 +139,16 @@ function renderGunShop() {
   }
 }
 function openShop2() { if (gunShop.open || !gunShop.at) return; gunShop.open = true; chatOpen = true; keys.clear(); mouseDown = false; me.ads = false; if (document.pointerLockElement) document.exitPointerLock(); renderGunShop(); shopUi.hidden = false; }
-function closeShop2() { if (!gunShop.open) return; gunShop.open = false; chatOpen = false; shopUi.hidden = true; if (!isTouch) lockPointer(); }
+function closeShop2() { if (!gunShop.open) return; gunShop.open = false; gunShop.hold = performance.now() + 1600; chatOpen = false; shopUi.hidden = true; if (!isTouch) lockPointer(); }
 shopUi.querySelector('.gs-x').onclick = closeShop2;
+shopUi.querySelector('.gs-back').onclick = closeShop2;
 shopUi.addEventListener('click', (e) => { if (e.target === shopUi) closeShop2(); });
 shopBtn.onclick = openShop2;
 const nearShop = () => gunShop.at && me.alive && !me.vehicle && !me.parachuting && Math.hypot(me.p[0] - gunShop.at.p[0], me.p[2] - gunShop.at.p[2]) < SHOP_REACH;
 function gunShopTick(now, dt) {
   if (!gunShop.at) return;
   const near = nearShop() && matchInfo.state === 'playing' && !gamePaused;
-  if (near && !gunShop.inside && !gunShop.open) openShop2(); // Vice City: step into the checkpoint and the menu opens
+  if (near && !gunShop.inside && !gunShop.open && performance.now() > (gunShop.hold || 0)) openShop2(); // Vice City: step into the checkpoint and the menu opens
   gunShop.inside = near;
   gunShop.view?.update(dt, now / 1000, [me.p, ...[...remotes.values()].filter((r) => r.cur).map((r) => r.cur.p)]);
   shopBtn.hidden = !near || gunShop.open; if (near) shopBtn.textContent = t(isTouch ? 'gunshop.open.touch' : 'gunshop.open');
@@ -218,37 +224,56 @@ const knocked = [];
 // The window-vault prompt checks walls around you: 6 times a second is plenty (it was every frame)
 let vaultAt = 0, vaultVal = null;
 function vaultNear(now) { if (now - vaultAt > 160) { vaultAt = now; vaultVal = findVault(me.p, me.yaw, MAP.boxes, MAP.bounds); } return vaultVal; }
-function smashTick(now) {
+function tipProp(b, dx, dz, speed) {
+  const cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
+  if (b.tree !== undefined) knockTree(b.tree, dx, dz);
+  else if (b.bench !== undefined) knockStreet('bench', b.bench, dx, dz);
+  else if (b.light !== undefined) knockStreet('light', b.light, dx, dz);
+  else if (b.color === 0xbbb4a3) knockDeco(cx, cz, dx, dz);
+  else if (b.carport !== undefined) knockCarport(b.carport, dx, dz);
+  const at = [cx, Math.min(1.2, b.max[1]), cz];
+  const recipe = b.tree !== undefined ? 'tree' : b.bench !== undefined ? 'bench' : b.light !== undefined ? 'light' : b.color === 0x454e55 ? (b.max[1] > 4 ? 'lamp' : 'post') : b.color === 0xbbb4a3 ? 'stone' : 'play';
+  smashFx.smash(recipe, at, [-dx * speed, -dz * speed], b.max[1] - b.min[1]);
+  if (recipe === 'light' || recipe === 'lamp') sparks([cx, 3, cz], 0xffe9a0, 10);
+  puff(at, recipe === 'tree' ? 0x4f6b35 : recipe === 'stone' ? 0xd9e8f0 : 0xbdb6a6, 0.5);
+  const dist = camera.position.distanceTo(_smashV.set(cx, 1, cz));
+  if (dist < 60) sfx.smash(recipe, Math.max(0.15, 1 - dist / 60));
+  peds.scare(at);
+  return cx;
+}
+// The server drops a prop's collision when a car actually overlaps it and says so (propsDown).
+// Tipping from a 2 m proximity test, on a performance.now() clock, laid the mesh down while physics
+// (which compares against Date.now()) kept the upright box: an invisible wall where the statue fell.
+function smashTick() {
   if (!breakables.length) return;
-  for (const car of vehicleVisuals.list()) {
-    if (Math.abs(car.speed) < 3) continue;
-    const [x, , z] = car.p;
-    for (const b of breakables) {
-      if (b.knockedUntil > now || x < b.min[0] - 2 || x > b.max[0] + 2 || z < b.min[2] - 2 || z > b.max[2] + 2) continue;
-      const cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2, l = Math.hypot(cx - x, cz - z) || 1, dx = (cx - x) / l, dz = (cz - z) / l;
-      b.knockedUntil = now + 60000; knocked.push(b);
-      if (b.tree !== undefined) knockTree(b.tree, dx, dz);
-      else if (b.bench !== undefined) knockStreet('bench', b.bench, dx, dz);
-      else if (b.light !== undefined) knockStreet('light', b.light, dx, dz);
-      else if (b.color === 0xbbb4a3) knockDeco(cx, cz, dx, dz);
-      else if (b.carport !== undefined) knockCarport(b.carport, dx, dz);
-      const at = [cx, Math.min(1.2, b.max[1]), cz];
-      const recipe = b.tree !== undefined ? 'tree' : b.bench !== undefined ? 'bench' : b.light !== undefined ? 'light' : b.color === 0x454e55 ? (b.max[1] > 4 ? 'lamp' : 'post') : b.color === 0xbbb4a3 ? 'stone' : 'play';
-      smashFx.smash(recipe, at, [-Math.sin(car.yaw) * car.speed, -Math.cos(car.yaw) * car.speed], b.max[1] - b.min[1]);
-      if (recipe === 'light' || recipe === 'lamp') sparks([cx, 3, cz], 0xffe9a0, 10);
-      puff(at, recipe === 'tree' ? 0x4f6b35 : recipe === 'stone' ? 0xd9e8f0 : 0xbdb6a6, 0.5);
-      const dist = camera.position.distanceTo(_smashV.set(cx, 1, cz));
-      if (dist < 60) sfx.smash(recipe, Math.max(0.15, 1 - dist / 60));
-      if (car.driver === me.id) { // your own smash: a short jolt and a combo counter
-        shake = Math.min(0.5, shake + 0.18); vibrate(20);
-        smashCombo = now - smashLast < 2500 ? smashCombo + 1 : 1; smashLast = now;
-        toast(t('smash.combo', { n: smashCombo }), '#ffb34d');
-      }
-      peds.scare(at);
+  const clock = Date.now();
+  for (const b of breakables) {
+    if (b.visualDown) continue;
+    const until = Math.max(b.knockedUntil || 0, b.hitUntil || 0);
+    if (until <= clock) continue;
+    const lead = !b.deco || !breakables.some((q) => q !== b && q.deco === b.deco && q.visualDown);
+    b.visualDown = true;
+    if (!(b.knockedUntil > clock)) b.knockedUntil = until;
+    knocked.push(b);
+    if (!lead) continue;
+    const cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
+    let dx = 1, dz = 0, speed = 4, mine = false;
+    for (const car of vehicleVisuals.list()) {
+      if (Math.abs(car.speed) < 3) continue;
+      const l = Math.hypot(cx - car.p[0], cz - car.p[2]) || 1;
+      if (l < 8) { dx = (cx - car.p[0]) / l; dz = (cz - car.p[2]) / l; speed = Math.abs(car.speed); mine = car.driver === me.id; break; }
+    }
+    tipProp(b, dx, dz, speed);
+    if (mine) {
+      shake = Math.min(0.5, shake + 0.18); vibrate(20);
+      smashCombo = clock - smashLast < 2500 ? smashCombo + 1 : 1; smashLast = clock;
+      toast(t('smash.combo', { n: smashCombo }), '#ffb34d');
     }
   }
-  while (knocked.length && knocked[0].knockedUntil <= now) { // stand them back up
+  while (knocked.length && knocked[0].knockedUntil <= clock) {
     const b = knocked.shift();
+    b.visualDown = false;
+    if (b.deco && breakables.some((q) => q.deco === b.deco && q.visualDown)) continue;
     if (b.tree !== undefined) knockTree(b.tree, 0, 0, true); else if (b.bench !== undefined) knockStreet('bench', b.bench, 0, 0, true); else if (b.light !== undefined) knockStreet('light', b.light, 0, 0, true); else if (b.color === 0xbbb4a3) knockDeco((b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, 0, 0, true); else if (b.carport !== undefined) knockCarport(b.carport, 0, 0, true);
   }
 }
@@ -655,7 +680,7 @@ function animateKnives(dt) {
     if(k.age>2.5){scene.remove(k.obj);knifeFlights.delete(id);}
   }
 }
-const glow = (color, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false });
+const glowMesh = (geo, color, opacity) => { const m = new THREE.Mesh(geo, glowMaterial(color)); bindOpacity(m, opacity); return m; };
 const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6, 1, true);
 const _up = new THREE.Vector3(0, 1, 0);
 function tracer(from, to, color = 0xfff59d) {
@@ -664,7 +689,7 @@ function tracer(from, to, color = 0xfff59d) {
   if (len < 0.05) return;
   const dir = b.clone().sub(a).normalize();
   for (const [r, op, c] of [[0.012, 1, 0xffffff], [0.035, 0.55, color]]) { // white-hot core + coloured glow
-    const m = new THREE.Mesh(beamGeo, glow(c, op));
+    const m = glowMesh(beamGeo, c, op);
     m.scale.set(r, len, r);
     m.position.copy(a).addScaledVector(dir, len / 2);
     m.quaternion.setFromUnitVectors(_up, dir);
@@ -675,7 +700,7 @@ function tracer(from, to, color = 0xfff59d) {
 const sparkGeo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
 function sparks(at, color = 0xffd54f, n = 6) {
   for (let i = 0; i < n; i++) {
-    const m = new THREE.Mesh(sparkGeo, glow(color));
+    const m = glowMesh(sparkGeo, color, 1);
     m.position.set(...at);
     scene.add(m);
     tracers.push({ obj: m, life: 0.4, max: 0.4, op: 1, vel: [(Math.random() - 0.5) * 8, Math.random() * 6, (Math.random() - 0.5) * 8] });
@@ -683,20 +708,20 @@ function sparks(at, color = 0xffd54f, n = 6) {
 }
 const puffGeo = new THREE.SphereGeometry(1, 8, 6);
 function puff(at, color = 0xcfc8b8, size = 0.12) { // dust cloud where a bullet hits a wall
-  const m = new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.55, depthWrite: false }));
+  const m = new THREE.Mesh(puffGeo, puffMaterial(color)); bindOpacity(m, 0.55);
   m.position.set(...at); m.scale.setScalar(size);
   scene.add(m);
   tracers.push({ obj: m, life: 0.45, max: 0.45, op: 0.55, grow: size * 5 });
 }
 function flashAt(at, size = 0.5, color = 0xffe08a) { // muzzle flash star seen by everyone
-  const m = new THREE.Mesh(puffGeo, glow(color, 0.9));
+  const m = glowMesh(puffGeo, color, 0.9);
   m.position.set(...at); m.scale.setScalar(size * 0.35);
   scene.add(m);
   tracers.push({ obj: m, life: 0.06, max: 0.06, op: 0.9 });
 }
 function eliminationBurst(at, color) { // you eliminated someone: a ring of glowing shards
   for (let i = 0; i < 24; i++) {
-    const m = new THREE.Mesh(sparkGeo, glow(i % 3 ? color : 0xffffff));
+    const m = glowMesh(sparkGeo, i % 3 ? color : 0xffffff, 1);
     m.position.set(at[0], at[1] + 1, at[2]); m.scale.setScalar(1.6);
     scene.add(m);
     const a = (i / 24) * Math.PI * 2;
@@ -711,8 +736,9 @@ function updateEffects(dt) {
     if (e.vel) { e.vel[1] -= 15 * dt; e.obj.position.x += e.vel[0] * dt; e.obj.position.y += e.vel[1] * dt; e.obj.position.z += e.vel[2] * dt; }
     if (e.grow) e.obj.scale.setScalar(e.obj.scale.x + e.grow * dt);
     if (e.shrink) { e.obj.scale.x *= 0.85; e.obj.scale.z *= 0.85; }
-    e.obj.material.opacity = e.op * k;
-    if (e.life <= 0) { scene.remove(e.obj); e.obj.material.dispose(); tracers.splice(i, 1); }
+    if (e.obj.userData && e.obj.userData.op != null) e.obj.userData.op = e.op * k;
+    else e.obj.material.opacity = e.op * k;
+    if (e.life <= 0) { scene.remove(e.obj); if (!e.obj.material?.userData?.shared) e.obj.material?.dispose(); tracers.splice(i, 1); }
   }
 }
 
@@ -772,25 +798,37 @@ function killFeed(killer, victim, w, head) {
 }
 
 // ======================= HUD =======================
+function collectedWeapons() {
+  const out = [];
+  const inv = Array.isArray(buffs.inventory) ? buffs.inventory : [];
+  for (const k of inv) if (WEAPONS[k] && hasWeapon(k) && !out.includes(k)) out.push(k);
+  for (const k of WEAPON_ORDER) if (hasWeapon(k) && !out.includes(k)) out.push(k);
+  return out.slice(0, 9);
+}
 function updateWeaponHud() {
   const w = WEAPONS[me.weapon];
-  $('weapon-name').textContent = t('weapon.' + me.weapon);
+  const name = $('weapon-name');
+  const lang = getLang();
+  name.lang = lang;
+  name.dir = LANGS[lang]?.dir || 'auto';
+  const dropping = !!me.parachuting;
+  name.hidden = dropping;
+  if (!dropping) name.textContent = t('weapon.' + me.weapon);
   $('mag').textContent = WEAPONS[me.weapon].melee ? '∞' : performance.now() < me.reloadUntil ? '…' : me.ammo[me.weapon];
   $('mag').classList.toggle('empty', me.ammo[me.weapon] === 0);
   $('mag-max').parentElement.style.visibility = w.melee ? 'hidden' : '';
   if (w.unarmed) $('mag').textContent = '—';
   $('mag-max').textContent = w.mag;
   $('weapon-slots').innerHTML = '';
-  for (const k of WEAPON_ORDER) {
-    if (!hasWeapon(k)) continue;
+  collectedWeapons().forEach((k, i) => {
     const s = document.createElement('button');
     s.type = 'button';
-    s.textContent = WEAPONS[k].key + ' ' + t('weapon.' + k);
+    s.textContent = (i + 1) + ' ' + t('weapon.' + k);
     s.className = (k === me.weapon ? 'on' : '') + (WEAPONS[k].pickupOnly ? ' special' : '');
     s.addEventListener('mousedown', (e) => { e.stopPropagation(); switchWeapon(k); });
     s.addEventListener('touchstart', (e) => { e.preventDefault(); e.stopPropagation(); switchWeapon(k); }, { passive: false });
     $('weapon-slots').appendChild(s);
-  }
+  });
   $('switch-hint').textContent = isTouch ? '' : t('hud.switchHint');
   // 0.16.9: no gun in hand (unarmed start / knife) -> hide the aim + reload buttons; they did nothing and confused players
   document.body.classList.toggle('no-gun', !!(w.unarmed || w.melee));
@@ -810,6 +848,43 @@ function updateScoreboard() {
   const lead = sorted[0];
   $('leader').textContent = lead ? (roomMode === 'roam' ? t('hud.roamLeader', { name: lead.name, kills: lead.kills }) : t('hud.leader', { name: lead.name, kills: lead.kills, limit: killLimit })) : '';
 }
+function blockPlayer(p) {
+  if (!p || p.id === me.id) return;
+  if (muted.has(p.id)) { muted.delete(p.id); voice.setMuted(p.id, false); }
+  else { muted.add(p.id); voice.setMuted(p.id, true); }
+  updateScoreboard();
+  addChat({ sys: true, key: muted.has(p.id) ? 'sys.youMuted' : 'sys.youUnmuted', p: { name: p.name } });
+}
+let reportTarget = null;
+function openReport(p, snippet) {
+  if (!p || p.id === me.id) return;
+  reportTarget = { id: p.id, name: p.name, snippet: String(snippet || '').slice(0, 200) };
+  $('report-who').textContent = p.name;
+  $('report-ask').classList.remove('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+$('report-no').onclick = () => { $('report-ask').classList.add('hidden'); reportTarget = null; };
+$('report-reasons').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || !reportTarget) return;
+  net({ t: 'report', id: reportTarget.id, reason: b.dataset.reason + ': ' + b.textContent, snippet: reportTarget.snippet });
+  $('report-ask').classList.add('hidden');
+  reportTarget = null;
+});
+function safetyButtons(p, snippet) {
+  const wrap = document.createElement('span');
+  wrap.className = 'safe-acts';
+  const report = document.createElement('button');
+  report.type = 'button';
+  report.textContent = t('voice.report');
+  report.onclick = (e) => { e.stopPropagation(); openReport(p, snippet); };
+  const block = document.createElement('button');
+  block.type = 'button';
+  block.textContent = muted.has(p.id) ? t('voice.unblock') : t('voice.block');
+  block.onclick = (e) => { e.stopPropagation(); blockPlayer(p); };
+  wrap.append(report, block);
+  return wrap;
+}
 function boardRow(p, cols, rank) {
   const tr = document.createElement('tr');
   if (p.id === me.id) tr.className = 'me';
@@ -818,7 +893,8 @@ function boardRow(p, cols, rank) {
   const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = '#' + p.color.toString(16).padStart(6, '0');
   td.append(dot, document.createTextNode(p.name + (muted.has(p.id) ? ' 🔇' : '')));
   tr.appendChild(td);
-  for (const c of cols) { const t = document.createElement('td'); t.textContent = c; tr.appendChild(t); }
+  for (const c of cols) { const cell = document.createElement('td'); cell.textContent = c; tr.appendChild(cell); }
+  if (p.id !== me.id && !p.bot) { const cell = document.createElement('td'); cell.appendChild(safetyButtons(p)); tr.appendChild(cell); }
   return tr;
 }
 
@@ -845,6 +921,7 @@ function addChat({ name, color, text, sys, quick, from, key, p, q }) {
     el.append(b, body);
     el._render = () => { body.textContent = ' ' + (quick ? t('quick.' + q) : text); };
     el._render();
+    if (from && from !== me.id) el.appendChild(safetyButtons({ id: from, name }, text));
     if (from !== me.id) sfx.chat();
   }
   const log = $('chat-log');
@@ -888,8 +965,9 @@ function handleChatText(text) {
       return addChat({ sys: true, key: cmd === 'mute' ? 'sys.youMuted' : 'sys.youUnmuted', p: { name: target.name } });
     }
     if (cmd === 'report') {
-      if (!target) return addChat({ sys: true, key: 'sys.noSuchPlayer' });
-      return net({ t: 'report', name: target.name, reason: rest.join(' ') });
+      const matches = roster.filter((p) => p.name === name && p.id !== me?.id);
+      if (matches.length !== 1) return addChat({ sys: true, key: 'sys.noSuchPlayer' });
+      return net({ t: 'report', id: matches[0].id, reason: rest.join(' ') });
     }
     if (cmd === 'invite') return net({ t: 'invite', email: name || '' });
     // Admin commands: sent as requests; the server decides whether this player may run them
@@ -942,12 +1020,61 @@ function cycleWeapon(dir) {
 }
 // GTA-style weapon wheel: hold Q / long-press the swap button
 const wheel = createWeaponWheel({
-  list: () => WEAPON_ORDER.filter(hasWeapon),
+  list: () => { const owned = collectedWeapons(); return owned.length ? owned : (me.weapon ? [me.weapon] : []); },
   pick: (k) => switchWeapon(k),
   label: (k) => t('weapon.' + k),
   ammo: (k) => (WEAPONS[k].melee ? '∞' : `${me.ammo[k] ?? 0} / ${WEAPONS[k].mag}`),
+  icon: (k) => weaponThumb(k),
 });
 let qTimer = 0, qDown = false;
+const thumbs = new Map();
+function weaponThumb(key) {
+  if (!key || !WEAPONS[key]) return '';
+  if (thumbs.has(key)) return thumbs.get(key);
+  try {
+    const rt = new THREE.WebGLRenderTarget(160, 160);
+    const sc = new THREE.Scene();
+    const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 30);
+    sc.add(new THREE.AmbientLight(0xffffff, 0.85));
+    const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(2, 3, 4); sc.add(dl);
+    const g = buildGun(key, WEAPONS[key].color || 0xffffff, 1);
+    sc.add(g);
+    const box = new THREE.Box3().setFromObject(g);
+    const center = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    g.position.sub(center);
+    const fit = Math.max(size.x, size.y, size.z, 0.2);
+    cam.position.set(fit * 0.9, fit * 0.45, fit * 1.5);
+    cam.lookAt(0, 0, 0);
+    const prev = renderer.getRenderTarget(), prevClear = renderer.autoClear;
+    renderer.autoClear = true; renderer.setRenderTarget(rt); renderer.render(sc, cam);
+    const buf = new Uint8Array(160 * 160 * 4);
+    renderer.readRenderTargetPixels(rt, 0, 0, 160, 160, buf);
+    renderer.setRenderTarget(prev); renderer.autoClear = prevClear;
+    const c = document.createElement('canvas'); c.width = c.height = 160;
+    const x = c.getContext('2d'), img = x.createImageData(160, 160);
+    for (let y = 0; y < 160; y++) img.data.set(buf.subarray((159 - y) * 640, (160 - y) * 640), y * 640);
+    x.putImageData(img, 0, 0);
+    const url = c.toDataURL('image/png');
+    thumbs.set(key, url); rt.dispose();
+    return url;
+  } catch { thumbs.set(key, ''); return ''; }
+}
+const inspectEl = document.createElement('div');
+inspectEl.id = 'weapon-inspect'; inspectEl.hidden = true;
+inspectEl.innerHTML = '<div class="wi-card" role="dialog" aria-modal="true"><button type="button" class="wi-x" aria-label="Close">✕</button><img alt=""><b></b><p></p></div>';
+document.body.appendChild(inspectEl);
+function openInspect(key = me.weapon) {
+  if (!WEAPONS[key]) return;
+  const img = inspectEl.querySelector('img'), src = weaponThumb(key);
+  if (src) { img.hidden = false; img.src = src; } else img.hidden = true;
+  inspectEl.querySelector('b').textContent = t('weapon.' + key);
+  const w = WEAPONS[key];
+  inspectEl.querySelector('p').textContent = w.melee ? '∞' : `${me.ammo[key] ?? 0} / ${w.mag}`;
+  inspectEl.hidden = false;
+}
+function closeInspect() { inspectEl.hidden = true; }
+inspectEl.querySelector('.wi-x').onclick = closeInspect;
+inspectEl.addEventListener('pointerdown', (e) => { if (e.target === inspectEl) closeInspect(); });
 function reload() {
   const w = WEAPONS[me.weapon];
   if (!w || w.melee || w.pickupOnly || !me.alive || performance.now() < me.reloadUntil || me.ammo[me.weapon] >= w.mag) return;
@@ -1354,7 +1481,7 @@ function launchRocket(from, to) {
   const g = new THREE.Group();
   const body = new THREE.Mesh(rocketBodyGeo, new THREE.MeshBasicMaterial({ color: 0x4e5b3a })); g.add(body);
   const tip = new THREE.Mesh(rocketTipGeo, new THREE.MeshBasicMaterial({ color: 0x2b2f24 })); tip.position.y = 0.46; g.add(tip);
-  const fire = new THREE.Mesh(puffGeo, glow(0xffa040, 0.95)); fire.scale.set(0.12, 0.3, 0.12); fire.position.y = -0.45; g.add(fire);
+  const fire = glowMesh(puffGeo, 0xffa040, 0.95); fire.scale.set(0.12, 0.3, 0.12); fire.position.y = -0.45; g.add(fire);
   g.quaternion.setFromUnitVectors(_up, dir); g.position.copy(a); scene.add(g);
   rockets.push({ g, fire, a, dir, len, d: 0, speed: WEAPONS.rpg.rocketSpeed || 55, trail: 0 });
 }
@@ -1366,11 +1493,11 @@ function updateRockets(dt) {
     r.fire.scale.y = 0.25 + Math.random() * 0.2;
     r.trail -= dt;
     if (r.trail <= 0) { r.trail = 0.025; const p = r.g.position; puff([p.x, p.y, p.z], Math.random() < 0.35 ? 0xff8a3d : 0x9a9a9a, 0.09); }
-    if (r.d >= r.len) { scene.remove(r.g); rockets.splice(i, 1); }
+    if (r.d >= r.len) { scene.remove(r.g); disposeOwnedMaterials(r.g); rockets.splice(i, 1); }
   }
 }
 function fireball(at, color, size, life, vy) {
-  const m = new THREE.Mesh(puffGeo, glow(color, 0.95));
+  const m = glowMesh(puffGeo, color, 0.95);
   m.position.set(...at); m.scale.setScalar(size); scene.add(m);
   tracers.push({ obj: m, life, max: life, op: 0.95, grow: size * 3, vel: [(Math.random() - 0.5) * 3, vy, (Math.random() - 0.5) * 3] });
 }
@@ -1394,12 +1521,30 @@ let voiceOn = store.get('voice', true), talking = false;
 $('voice-on').checked = voiceOn;
 $('voice-on').addEventListener('change', (e) => { voiceOn = e.target.checked; store.set('voice', voiceOn); voice.setEnabled(voiceOn); syncVoice(); });
 voice.setEnabled(voiceOn);
-// 0.16.48 open mic (default): a live conversation, no button. The mic opens by itself while another real player is in
-// the room; N / the 🎙 button then mutes and unmutes yourself. Off = the old hold-to-talk.
-let voiceOpen = store.get('voiceOpen', true), selfMuted = false, micDenied = false;
+// Open mic is off until the player turns it on. The first time, a disclosure is shown before the
+// system microphone permission. Off = hold N / the mic button to talk.
+let voiceOpen = store.get('voiceOpen', false), selfMuted = false, micDenied = false, micAsk = null;
 $('voice-open').checked = voiceOpen;
-$('voice-open').addEventListener('change', (e) => { voiceOpen = e.target.checked; store.set('voiceOpen', voiceOpen); selfMuted = false; if (!voiceOpen) setTalking(false); updateVoiceHud(); });
-function voiceKey(down) { // N key / 🎙 button
+function ensureMicConsent() {
+  if (store.get('micOk')) return Promise.resolve(true);
+  if (micAsk) return micAsk;
+  const box = $('mic-ask');
+  box.classList.remove('hidden');
+  if (document.pointerLockElement) document.exitPointerLock();
+  micAsk = new Promise((resolve) => {
+    const done = (ok) => { box.classList.add('hidden'); micAsk = null; if (ok) store.set('micOk', true); resolve(ok); };
+    $('mic-yes').onclick = () => done(true);
+    $('mic-no').onclick = () => done(false);
+  });
+  return micAsk;
+}
+$('voice-open').addEventListener('change', async (e) => {
+  if (e.target.checked && !(await ensureMicConsent())) { e.target.checked = false; return; }
+  voiceOpen = e.target.checked; store.set('voiceOpen', voiceOpen); selfMuted = false;
+  if (!voiceOpen) setTalking(false); else updateVoiceHud();
+});
+async function voiceKey(down) { // N key / mic button: hold to talk, unless open mic was turned on
+  if (down && !(await ensureMicConsent())) return;
   if (!voiceOpen) { setTalking(down); return; }
   if (down) { selfMuted = !selfMuted; setTalking(!selfMuted); }
 }
@@ -1411,16 +1556,21 @@ function syncVoice() {
 }
 function updateVoiceHud() {
   const others = roster.filter((p) => !p.bot && p.id !== me.id).length;
+  const playing = !!(me.id && matchInfo.state === 'playing');
+  const el = $('voice-hud');
+  el.classList.toggle('hidden', !playing);
+  el.classList.toggle('talking', talking);
+  el.classList.toggle('off', !talking && !voiceOpen);
+  const state = talking ? t('voice.talking') : voiceOpen ? t('voice.live') : t('voice.off');
+  $('voice-text').textContent = state + (others ? ' · ' + voice.connected() + '/' + others : '');
   const show = voiceOn && !lobby?.offline && others > 0;
-  $('voice-hud').classList.toggle('hidden', !show);
-  $('voice-hud').classList.toggle('talking', talking);
-  $('voice-text').textContent = (voiceOpen ? (talking ? '🎙 ' + t('voice.live') : '🔇') : talking ? t('voice.talking') : t(isTouch ? 'voice.holdTouch' : 'voice.holdKey')) + ' · 🔊 ' + voice.connected() + '/' + others;
   if (voiceOpen && !micDenied && !document.hidden) { if (show && !selfMuted && !talking) setTalking(true); else if (!show && talking) setTalking(false); }
 }
 let voiceTick = 0;
 setInterval(() => { if (!me.id) return; if (++voiceTick % 3 === 0 && voiceOn && !lobby?.offline) syncVoice(); else updateVoiceHud(); }, 1000); // 0.16.48: re-sync every 3 s so a lost handshake is retried
 if (new URLSearchParams(location.search).has('debug')) window.arenaDebug = { renderer, scene, voice, me, remotes, items: itemMeshes, buffs, camera, wheel, get tpp() { return tppActive; }, get match() { return ws?.match; }, get cars() { return mmCars; }, get ws() { return ws; }, get peds() { return peds; }, get avatar() { return dropAvatar; } };
 async function setTalking(on) {
+  if (on && !(await ensureMicConsent())) return;
   if (on === talking || !me.id || lobby?.offline || !voiceOn) return;
   talking = on;
   $('t-voice').classList.toggle('on', on);
@@ -1450,6 +1600,7 @@ const pingEl = document.createElement('div'); pingEl.id = 'ping-hud'; pingEl.hid
 let pingShown = 0;
 function pingHudTick(now) {
   document.body.classList.toggle('chute', !!me.parachuting); // phone HUD: hide the passive switch while skydiving
+  if (!!me.parachuting !== !!$('weapon-name')?.hidden) updateWeaponHud();
   if (now - pingShown < 1000) return; pingShown = now;
   const show = !!(me.id && ws && !lobby?.offline && matchInfo.state === 'playing');
   pingEl.hidden = !show; if (!show) return;
@@ -1493,11 +1644,12 @@ const ROLE_RANK = { Player: 0, Moderator: 1, Admin: 2, Owner: 3 };
 // action: { t: 'p2pHost', mode } | { t: 'p2pJoin', code } play with friends device to device (see p2p.js)
 // 0.16.13: Rivals-style drop-zone picker on a mini-map before the match (city map).
 let dropZone=null;
-function pickDrop(){return new Promise(res=>{if(MAP.id!=='city'){res();return;}
+function pickDrop(){return new Promise(res=>{if(MAP.id!=='city'){res(true);return;}
  const ov=document.createElement('div');ov.id='drop-picker';ov.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(8,10,14,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#fff;font-family:inherit';
  const h=document.createElement('h2');h.textContent=t('drop.title');h.style.margin='0';const cv=document.createElement('canvas'),S=Math.min(360,innerWidth-40,innerHeight-170);cv.width=cv.height=S;cv.style.cssText='border:2px solid #ffb34d;border-radius:10px;touch-action:none;cursor:crosshair';
  const go=document.createElement('button');go.textContent=t('drop.go');go.style.cssText='font-size:18px;padding:10px 28px;border-radius:10px;border:0;background:#ffb34d;font-weight:700';
  const rnd=document.createElement('button');rnd.textContent=t('drop.random');rnd.style.cssText='padding:6px 18px;border-radius:8px;border:1px solid #888;background:transparent;color:#fff';
+ const cancel=document.createElement('button');cancel.id='drop-cancel';cancel.type='button';cancel.textContent=t('hud.notNow');cancel.style.cssText='padding:6px 18px;border-radius:8px;border:1px solid #888;background:transparent;color:#fff';
  const B=MAP.bounds||111,toPx=v=>(v+B)/(2*B)*S,ctx=cv.getContext('2d');let sel=store.get('dropZone',null);
  function draw(){ctx.fillStyle='#3d4a37';ctx.fillRect(0,0,S,S);for(const b of MAP.boxes){if(b.invisible||b.vehicle||b.max[1]<1.5||b.max[0]-b.min[0]>100)continue;ctx.fillStyle='#8a8f94';ctx.fillRect(toPx(b.min[0]),toPx(b.min[2]),Math.max(1,toPx(b.max[0])-toPx(b.min[0])),Math.max(1,toPx(b.max[2])-toPx(b.min[2])));}
   ctx.fillStyle='#272f35';for(const c of [...(MAP.roads||[-38,0,38]),...(MAP.ring?[-MAP.ring,MAP.ring]:[])]){ctx.fillRect(toPx(c-5),0,toPx(c+5)-toPx(c-5),S);ctx.fillRect(0,toPx(c-5),S,toPx(c+5)-toPx(c-5));}
@@ -1507,11 +1659,12 @@ function pickDrop(){return new Promise(res=>{if(MAP.id!=='city'){res();return;}
   if(MAP.plaza)circ(MAP.plaza.p[0],MAP.plaza.p[2],MAP.plaza.R,'#9a958a');
   if(sel){ctx.strokeStyle='#ffb34d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(toPx(sel[0]),toPx(sel[1]),12,0,7);ctx.stroke();ctx.fillStyle='#ffb34d';ctx.beginPath();ctx.arc(toPx(sel[0]),toPx(sel[1]),4,0,7);ctx.fill();}}
  cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();sel=[(e.clientX-r.left)/r.width*2*B-B,(e.clientY-r.top)/r.height*2*B-B].map(n=>Math.round(Math.max(-95,Math.min(95,n))));draw();});
- const done=()=>{dropZone=sel;store.set('dropZone',sel);ov.remove();res();};go.onclick=done;rnd.onclick=()=>{sel=null;done();};
- draw();ov.append(h,cv,go,rnd);document.body.append(ov);});}
+ const done=()=>{dropZone=sel;store.set('dropZone',sel);ov.remove();res(true);};go.onclick=done;rnd.onclick=()=>{sel=null;done();};
+ cancel.onclick=()=>{ov.remove();res(false);};
+ draw();ov.append(h,cv,go,rnd,cancel);document.body.append(ov);});}
 function connect(name, action = { t: 'quickMatch' }, offline = !!selectedServer()?.offline) {
   if(action.t==='rejoin'||window.__noDropPick)return connectNow(name,action,offline);
-  pickDrop().then(()=>connectNow(name,action,offline));
+  pickDrop().then((go)=>{if(go!==false)connectNow(name,action,offline);});
 }
 function connectNow(name, action, offline) {
   let opened = false;
@@ -1521,7 +1674,7 @@ function connectNow(name, action, offline) {
   lobby = { name, action, offline, p2p };
   ws = p2p ? (action.t === 'p2pHost' ? new P2PHostSocket({ mode: action.mode,capacity:action.capacity }) : new P2PGuestSocket(action.code))
     : offline ? new LocalSocket() : new WebSocket(wsUrl(selectedServer()));
-  $('menu-status').textContent = t(p2p ? (action.t === 'p2pHost' ? 'p2p.opening' : 'p2p.joining') : offline ? 'menu.preparing' : 'menu.connecting');
+  lobbyStatus(t(p2p ? (action.t === 'p2pHost' ? 'p2p.opening' : 'p2p.joining') : offline ? 'menu.preparing' : 'menu.connecting'));
   ws.onopen = () => {
     opened = true;
     // Online: sign in (or as a guest), pick a room, then join it. Offline and P2P: join the match directly.
@@ -1537,7 +1690,7 @@ function connectNow(name, action, offline) {
     }
     // No server reachable: fall back to practice against bots in the browser
     if (!opened && action.t === 'rejoin') return; // onclose retries
-    if (!opened) { $('menu-status').textContent = t('rooms.unavailable');enableMenuButtons();clearInterval(pinger); }
+    if (!opened) { lobbyStatus(t('rooms.unavailable'));enableMenuButtons();clearInterval(pinger); }
   };
   ws.onclose = () => {
     if (p2p) {
@@ -1572,18 +1725,35 @@ function onMessage(m) {
       break;
     case 'lobbyError':
       if (m.key === 'sys.rejoinFailed') { try { sessionStorage.setItem('arena.notice', t(m.key)); } catch { /* ignore */ } location.reload(); return; }
-      $('menu-status').textContent = t(m.key);
+      lobbyStatus(t(m.key));
       $('play').disabled = false;
       ws.close();
       break;
     case 'invited': showInvite(m.from, m.code); break;
     case 'rtc': if (m.from && m.data && !muted.has(m.from)) voice.onSignal(m.from, m.data); break;
+    case 'propsDown': for (const [x, z] of m.pts || []) { // the server knocked these props over: drop their collision on this clock
+      let best = null, bd = 0.2;
+      for (const b of breakables) {
+        const d = Math.hypot((b.min[0] + b.max[0]) / 2 - x, (b.min[2] + b.max[2]) / 2 - z);
+        if (d < bd) { bd = d; best = b; }
+      }
+      if (best) best.knockedUntil = Date.now() + 60000;
+    } break;
     case 'carHit': for (const [id, x, z, f] of m.hits || []) { // 0.16.52: dents, debris and sparks where two cars (or a car and a wall) met
       vehicleVisuals.dent(id, x, z, f); const at = [x, 0.8, z];
       if (camera.position.distanceTo(_smashV.set(x, 1, z)) < 80) { smashFx.smash('car', at, [0, 0], 1.0); sparks([x, 0.7, z], 0xffe9a0, 6 + Math.min(10, f | 0)); }
     } break;
     case 'swing': { sfx.swing(); const r = remotes.get(m.id); if (r?.char) { r.char.swingT = performance.now(); r.char.swingKind = m.w || 'knife'; r.char.swingSide = m.side || 1; r.char.swingHeavy = !!m.heavy && !m.kick; r.char.swingKick = !!m.kick; } if (m.hit) { if (m.w === 'fists') sfx.punch(!!m.heavy); else sfx.hit?.(); } break; }
     case 'profile': myProfile = m.profile; showProfile(); renderShop(); break;
+    case 'accountDeleted':
+      if (m.ok) finishAccountDeleted();
+      else {
+        const msg = $('delete-account-msg');
+        const status = { confirm: 400, unauthorized: 401, method: 405, rate: 429, config: 503, server: 500 }[m.error] || 0;
+        if ($('delete-account')) $('delete-account').classList.remove('hidden');
+        if (msg) msg.textContent = t(deleteErrorKey(status, m));
+      }
+      break;
     case 'shopError': $('shop-status').textContent = t(m.key); break;
     case 'reward':
       myProfile = m.profile;
@@ -1723,7 +1893,7 @@ function onMessage(m) {
     case 'horn': { const c = mmCars.find((v) => v.id === m.id); const d = c ? Math.hypot(c.p[0] - camera.position.x, c.p[2] - camera.position.z) : 0; if (d < 70) sfx.horn(Math.max(0.15, 1 - d / 70)); break; }
     case 'carWreck':if(vehicleVisuals.carOf?.(me.id)||me.vehicle===m.id)toast(t('car.wrecked'),'#ff5a3d');sfx.pickup?.();break;
     case 'vehicleSeat':me.carSmooth=false;me.netP=null;me.vehicle=m.id;me.p=m.p.slice();me.v=[0,0,0];if(Number.isFinite(m.yaw))me.yaw=m.yaw;me.ads=false;updateCarHp();break;
-    case 'landed':me.parachuting=false;toast(t('drop.landed'),'#69f0ae');break;
+    case 'landed':me.parachuting=false;updateWeaponHud();toast(t('drop.landed'),'#69f0ae');break;
     case 'chests': if(m.taken){worldLoot.remove(m.taken);break;}chestVisuals.sync(m.chests||[]);worldLoot.sync(m.drops||[]);break;
     case 'chestReward': // walking over loot mid-fight must not swap your gun: equip only when empty-handed
       if(m.weapon&&(me.weapon==='unarmed'||me.weapon==='knife'||!hasWeapon(me.weapon)))switchWeapon(m.weapon);
@@ -2004,6 +2174,8 @@ $('pause-leave').onclick=e=>{e.stopPropagation();askExit(e);};
   syncPause();
 }
 function toggleHints(){$('hud-hints').classList.toggle('hidden');}
+$('hints-close')?.addEventListener('click', () => $('hud-hints').classList.add('hidden'));
+$('score-close')?.addEventListener('click', () => $('scoreboard').classList.add('hidden'));
 $('pause-standalone').href=location.hostname==='127.0.0.1'?location.href:'https://kobifrah1991-svg.github.io/Drop-Havoc/';
 // 0.16.64 the "open outside the embedded view" link (and its mouse note) only matter when the game runs inside another page
 { let framed = false; try { framed = window.top !== window.self; } catch { framed = true; } if (!framed) { $('pause-standalone').hidden = true; document.querySelector('#pause .pz-note').hidden = true; } }
@@ -2032,9 +2204,97 @@ document.addEventListener('mouseup', (e) => {
 document.addEventListener('contextmenu', (e) => e.preventDefault());
 document.addEventListener('wheel', (e) => { if (document.pointerLockElement === canvas || (freeMouse && e.target === canvas)) cycleWeapon(e.deltaY > 0 ? 1 : -1); });
 
+function rotateHintOn() {
+  const el = document.getElementById('rotate-hint');
+  if (!el || document.body.classList.contains('rot-ok') || !document.body.classList.contains('touch')) return false;
+  if (!$('menu')?.classList.contains('hidden') || document.body.classList.contains('start-open')) return false;
+  return matchMedia('(orientation: portrait)').matches;
+}
+function closeTopOverlay() {
+  if (!$('delete-account').classList.contains('hidden')) { $('delete-account-no').click(); return true; }
+  const menuEl = $('menu'), startEl = $('start');
+  const menuOn = !!(menuEl && !menuEl.classList.contains('hidden'));
+  const startOn = !!(startEl && !startEl.hidden);
+  const pauseOn = !$('pause').classList.contains('hidden');
+  const action = nextOverlay({
+    mic: !$('mic-ask').classList.contains('hidden'),
+    report: !$('report-ask').classList.contains('hidden'),
+    drop: !!document.getElementById('drop-picker'),
+    mapSheet: !!document.getElementById('map-picker') && !document.getElementById('map-picker').hidden,
+    rotateHint: rotateHintOn(),
+    inspect: !inspectEl.hidden,
+    wheel: !!wheel.open,
+    gunShop: !!gunShop.open,
+    garage: !garageEl.classList.contains('hidden'),
+    shop: !$('shop').classList.contains('hidden'),
+    league: !!document.querySelector('.league-sheet:not([hidden])'),
+    scoreboard: !$('scoreboard').classList.contains('hidden'),
+    hints: !$('hud-hints').classList.contains('hidden'),
+    adminConfirm: !$('admin-confirm').classList.contains('hidden'),
+    admin: !$('admin-panel').classList.contains('hidden'),
+    exit: !$('exit-confirm').classList.contains('hidden'),
+    invite: !$('invite').classList.contains('hidden'),
+    update: !$('update-banner').classList.contains('hidden'),
+    end: !$('end').classList.contains('hidden'),
+    quick: !!quickOpen,
+    chat: !!chatOpen,
+    pauseSettings: pauseOn && !document.querySelector('#pause .pz-settings').hidden,
+    pause: pauseOn,
+    lobby: !$('lobby').classList.contains('hidden'),
+    startView: startOn ? (startMenuRef?.view?.() || 'home') : '',
+    menuSheet: menuOn && !startOn && !!document.querySelector('#menu details.sheet[open]'),
+    menuTab: menuOn && !startOn ? (document.querySelector('#menu .tab[aria-selected="true"]')?.dataset.tab || 'play') : 'play',
+    menu: menuOn && !startOn,
+  });
+  switch (action) {
+    case 'mic': $('mic-no').click(); return true;
+    case 'report': $('report-no').click(); return true;
+    case 'drop': document.getElementById('drop-cancel')?.click(); return true;
+    case 'mapSheet': {
+      const sheet = document.getElementById('map-picker');
+      if (!sheet || sheet.hidden) return false;
+      if (typeof mapPicker?.close === 'function') return mapPicker.close() === true;
+      sheet.querySelector('.map-close')?.click();
+      return true;
+    }
+    case 'rotateHint': document.querySelector('#rotate-hint .rot-x')?.click(); return true;
+    case 'inspect': closeInspect(); return true;
+    case 'wheel': wheel.close(false); return true;
+    case 'gunShop': closeShop2(); return true;
+    case 'garage': garageEl.classList.add('hidden'); return true;
+    case 'shop': closeShop(); return true;
+    case 'league': {
+      const btn = document.querySelector('.league-sheet:not([hidden]) .map-close');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    }
+    case 'scoreboard': $('scoreboard').classList.add('hidden'); return true;
+    case 'hints': $('hud-hints').classList.add('hidden'); return true;
+    case 'adminConfirm': $('admin-confirm').querySelector('.no')?.click(); return true;
+    case 'admin': $('admin-close')?.click(); return true;
+    case 'exit': $('exit-no')?.click(); return true;
+    case 'invite': $('invite').querySelector('.no')?.click(); return true;
+    case 'update': $('update-later')?.click(); return true;
+    case 'end': $('end').classList.add('hidden'); return true;
+    case 'quick': toggleQuick(); return true;
+    case 'chat': closeChat(false); return true;
+    case 'pauseSettings': $('pz-back').click(); return true;
+    case 'pause': $('pause-resume').click(); return true;
+    case 'lobby': $('lobby-leave').click(); return true;
+    case 'startView': startMenuRef?.back?.(); return true;
+    case 'menuSheet': { const sheet = document.querySelector('#menu details.sheet[open]'); if (sheet) sheet.open = false; return true; }
+    case 'menuTab': showTab('play'); return true;
+    case 'menu': startMenuRef?.show?.(); return true;
+    default: return false;
+  }
+}
 document.addEventListener('keydown', (e) => {
-  if (!me.id || chatOpen) return;
-  if(e.code==='Escape'){e.preventDefault();if(quickOpen)toggleQuick();else if(!gamePaused)pauseGame();return;}
+  if (e.code === 'Escape' && closeTopOverlay()) { e.preventDefault(); e.stopPropagation(); return; }
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (!me.id || (chatOpen && e.code !== 'Escape')) return;
+  if(e.code==='Escape'){e.preventDefault();if(!gamePaused)pauseGame();return;}
   if(gamePaused)return;
   if (e.code === 'Tab') { e.preventDefault(); $('scoreboard').classList.remove('hidden'); return; }
   if (e.code === 'Enter' || e.code === 'KeyT') { e.preventDefault(); openChat(); return; }
@@ -2046,8 +2306,8 @@ document.addEventListener('keydown', (e) => {
   if (e.code === 'KeyZ') { if (!e.repeat) setStance(me.stance === 2 ? 0 : 2); return; }
   if (quickOpen && /^Digit[1-6]$/.test(e.code)) { sendQuick(Number(e.code.slice(5)) - 1); return; }
   if (e.code === 'Escape' && quickOpen) { toggleQuick(); return; }
-  const slot = WEAPON_ORDER.find((k) => 'Digit' + WEAPONS[k].key === e.code);
-  if (slot) { switchWeapon(slot); return; }
+  if (/^Digit[1-9]$/.test(e.code)) { const pick = collectedWeapons()[Number(e.code.slice(5)) - 1]; if (pick) switchWeapon(pick); return; }
+  if (e.code === 'KeyI') { if (!e.repeat) { if (inspectEl.hidden) openInspect(); else closeInspect(); } return; }
   if (e.code === 'KeyH') { if (me.vehicle) { if (!e.repeat) net({ t: 'horn' }); } else summonCar(); return; } // in a car: horn
   if (e.code === 'KeyE' && (gunShop.open || nearShop())) { if (gunShop.open) closeShop2(); else openShop2(); return; }
   if (e.code === 'KeyE') { const c=chestVisuals.nearest(me.p);if(me.vehicle||vehicleVisuals.nearby(me.p,me.id))net({t:'vehicleInteract',seat:me.vehicle?null:'driver'});else if(worldLoot.nearest(me.p))net({t:'pickupLoot',id:worldLoot.nearest(me.p).id});else if(c)net({t:'openChest',id:c.id});else if(findVault(me.p,me.yaw,MAP.boxes,MAP.bounds))net({t:'vault'});return; }
@@ -2186,16 +2446,29 @@ function setupTouch() {
   capt(); setInterval(capt, 3000);
   hold('t-jump', () => { wantJump = true; touchHb = true; }, () => { touchHb = false; }); // in a car: hold = handbrake
   hold('t-reload', reload);
-  // weapon buttons: tap = next weapon, long-press = weapon wheel (drag the finger to a weapon, lift to equip)
+  // Weapon button: a tap opens the radial wheel and leaves it open (release no longer dismisses it).
+  // Drag highlights a slot and releasing after the drag equips it. The wheel's own close button, a tap
+  // outside the ring, or Escape puts it away. t-swap is the hidden legacy control; it does the same.
   for (const id of ['t-swap', 't-weapon']) {
     const b = $(id);
     if (!b) continue;
-    let timer = 0, held = false;
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); initAudio(); try { b.setPointerCapture?.(e.pointerId); } catch { /* none */ } held = true; clearTimeout(timer); timer = setTimeout(() => { if (held && !me.vehicle && wheel.show(me.weapon)) vibrate(15); }, 300); });
-    b.addEventListener('pointermove', (e) => { if (wheel.open) { e.preventDefault(); wheel.pointAt(e.clientX, e.clientY); } });
-    const up = (e) => { e.preventDefault(); clearTimeout(timer); if (!held) return; held = false; if (wheel.open) wheel.close(); else cycleWeapon(1); };
+    let held = false, moved = false, sx = 0, sy = 0;
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation(); initAudio();
+      try { b.setPointerCapture?.(e.pointerId); } catch { /* none */ }
+      if (me.vehicle) return;
+      if (wheel.open) { wheel.close(false); held = false; return; }
+      held = true; moved = false; sx = e.clientX; sy = e.clientY;
+      if (wheel.show(me.weapon)) vibrate(12);
+    });
+    b.addEventListener('pointermove', (e) => {
+      if (!held || !wheel.open) return;
+      if (Math.hypot(e.clientX - sx, e.clientY - sy) > 14) moved = true;
+      e.preventDefault(); wheel.pointAt(e.clientX, e.clientY);
+    });
+    const up = (e) => { e.preventDefault(); if (!held) return; held = false; if (wheel.open && moved) wheel.close(true); };
     b.addEventListener('pointerup', up);
-    b.addEventListener('pointercancel', (e) => { clearTimeout(timer); held = false; wheel.close(false); e.preventDefault(); });
+    b.addEventListener('pointercancel', (e) => { held = false; if (moved) wheel.close(false); e.preventDefault(); });
   }
 
   hold('t-chat', () => (chatOpen ? closeChat(true) : openChat()));
@@ -2290,12 +2563,19 @@ function shopSend(msg) {
   const sock = ws && ws.readyState === 1 && !lobby?.offline ? ws : shopWs;
   if (sock && sock.readyState === 1) sock.send(JSON.stringify(msg));
 }
+function shopIsOffline() {
+  if (myProfile) return false;
+  if (ws && ws.readyState === 1 && !lobby?.offline) return false;
+  const sv = selectedServer();
+  return !sv || sv.offline || !!window.ARENA_OFFLINE;
+}
 function openShop() {
   $('shop').classList.remove('hidden');
   $('shop-status').textContent = '';
+  if (shopIsOffline()) { myProfile = null; renderShop(); return; }
   if (ws && ws.readyState === 1 && !lobby?.offline) { shopSend({ t: 'profile' }); renderShop(); return; }
   const sv = selectedServer();
-  if (sv.offline) { myProfile = null; renderShop(); $('shop-status').textContent = t('shop.needOnline'); return; }
+  if (sv.offline) { myProfile = null; renderShop(); return; }
   $('shop-status').textContent = t('shop.connecting');
   shopWs = new WebSocket(wsUrl(sv));
   shopWs.onopen = () => shopWs.send(JSON.stringify({ t: 'auth', protocol: GAME_PROTOCOL, credential: googleCredential, guestToken: guestToken() }));
@@ -2345,7 +2625,7 @@ function missionLine() {
 }
 function shopCard(item, { featured }) {
   const slot = item.slot;
-  const owned = !!myProfile?.owned?.includes(item.id);
+  const owned = !PAYWALL_ENABLED || !!myProfile?.owned?.includes(item.id);
   const equipped = myProfile?.equipped?.[slot] === item.id;
   const card = document.createElement('div');
   card.className = 'shop-card' + (equipped ? ' on' : '') + (featured ? ' featured' : '');
@@ -2364,6 +2644,10 @@ function shopCard(item, { featured }) {
     btn.textContent = t('shop.buy', { n: item.price });
     btn.disabled = !myProfile || myProfile.credits < item.price;
     btn.addEventListener('click', () => { btn.disabled = true; shopSend({ t: 'buy', item: item.id, purchaseId: uuid() }); });
+  } else if (!PAYWALL_ENABLED && !equipped) {
+    btn.textContent = t('shop.equip');
+    btn.disabled = !myProfile;
+    btn.addEventListener('click', () => shopSend({ t: 'equip', slot, item: item.id }));
   } else if (equipped) {
     btn.textContent = t('shop.unequip');
     btn.addEventListener('click', () => shopSend({ t: 'equip', slot, item: null }));
@@ -2388,6 +2672,16 @@ function shopSection(title, items, featuredId, gridClass) {
 }
 function renderShop() {
   if ($('shop').classList.contains('hidden')) return;
+  if (shopIsOffline()) {
+    $('shop-balance').textContent = '';
+    $('shop-caps').textContent = '';
+    $('shop-missions').textContent = '';
+    $('shop-cap-note').textContent = '';
+    $('shop-rotation-note').textContent = '';
+    $('shop-status').textContent = t('shop.needOnline');
+    $('shop-items').replaceChildren();
+    return;
+  }
   $('shop-balance').textContent = myProfile ? t('shop.balance', { n: myProfile.credits }) : '';
   const caps = myProfile?.caps;
   $('shop-caps').textContent = t('shop.caps', {
@@ -2408,8 +2702,9 @@ function renderShop() {
     box.append(shopSection(t('shop.featured'), [rot.featured], rot.featured.id));
   }
   box.append(shopSection(t('shop.today'), rot.daily, rot.featured.id, 'daily'));
-  const ownedOff = (myProfile?.owned || []).map(itemById).filter((item) => item && !offerIds.has(item.id));
-  if (ownedOff.length) box.append(shopSection(t('shop.ownedLocker'), ownedOff, null));
+  const ownedOff = (PAYWALL_ENABLED ? (myProfile?.owned || []) : SHOP.map((item) => item.id)).map(itemById).filter((item) => item && !offerIds.has(item.id));
+  if (ownedOff.length) box.append(shopSection(PAYWALL_ENABLED ? t('shop.ownedLocker') : t('shop.title'), ownedOff, null));
+  if (!PAYWALL_ENABLED) { $('shop-rotation-note').hidden = true; }
 }
 $('shop-btn').addEventListener('click', openShop);
 $('shop-close').addEventListener('click', closeShop);
@@ -2423,15 +2718,15 @@ garageEl.innerHTML='<div class="shop-card-wrap"><div class="shop-head"><h2 id="g
 document.body.append(garageEl);
 function renderGarage(){const g=garage();$('garage-title').textContent=t('garage.title');$('garage-note').textContent=t('garage.note');$('garage-balance').textContent=t('garage.balance',{n:g.coins});$('garage-close').textContent=t('garage.close');
  const box=$('garage-items');box.replaceChildren();
- for(const [kind,price] of Object.entries(CAR_PRICES)){const owned=g.owned.includes(kind),sel=g.sel===kind;const card=document.createElement('div');card.className='shop-card'+(sel?' on':'');
+ for(const [kind,price] of Object.entries(CAR_PRICES)){const owned=PAYWALL_ENABLED?g.owned.includes(kind):true,sel=g.sel===kind;const card=document.createElement('div');card.className='shop-card'+(sel?' on':'');
   const img=document.createElement('img');img.src='icons/actions/car.svg';img.className='garage-car';img.alt='';const name=document.createElement('b');name.textContent=t('veh.'+kind);
   const btn=document.createElement('button');btn.type='button';
   if(!owned){btn.textContent=t('garage.buy',{n:price});btn.disabled=g.coins<price;btn.onclick=()=>{const h=garage();if(h.coins<price||h.owned.includes(kind))return;h.coins-=price;h.owned.push(kind);h.sel=kind;saveGarage(h);sfx.pickup?.();renderGarage();};}
-  else{btn.textContent=sel?t('garage.selected'):t('garage.select');btn.disabled=sel;btn.onclick=()=>{const h=garage();h.sel=kind;saveGarage(h);renderGarage();};}
+  else{btn.textContent=sel?t('garage.selected'):t('garage.select');btn.disabled=sel;btn.onclick=()=>{const h=garage();h.sel=kind;saveGarage(h);sfx.pickup?.();renderGarage();};}
   card.append(img,name,btn);box.append(card);}}
 function openGarage(){try{document.exitPointerLock?.();}catch{}garageEl.classList.remove('hidden');renderGarage();}
 $('garage-close').onclick=()=>garageEl.classList.add('hidden');
-function summonCar(){const g=garage();if(!g.sel||!g.owned.includes(g.sel)){openGarage();return;}if(me.vehicle||!me.alive)return;net({t:'summonVehicle',kind:g.sel});toast(t('garage.summoned'),'#ffb34d');}
+function summonCar(){const g=garage();if(!PAYWALL_ENABLED&&!g.sel){g.sel=Object.keys(CAR_PRICES)[0];saveGarage(g);}if(!g.sel||(PAYWALL_ENABLED&&!g.owned.includes(g.sel))){openGarage();return;}if(me.vehicle||!me.alive)return;net({t:'summonVehicle',kind:g.sel});toast(t('garage.summoned'),'#ffb34d');}
 const carBtn=$('t-car');
 // National league table (online server)
 const league=createLeague({t,getLang,serverUrl:()=>(window.ARENA_SERVERS||ONLINE_SERVERS).find((sv)=>sv.url)?.url,myName:()=>$('name').value||store.get('name','')});
@@ -2566,6 +2861,8 @@ function applyLang(lang) {
   updatePassiveBtn();
   document.documentElement.lang = getLang();
   document.documentElement.dir = LANGS[getLang()].dir;
+  const updateArrow = document.getElementById('update-arrow');
+  if (updateArrow) updateArrow.textContent = LANGS[getLang()].dir === 'rtl' ? '←' : '→';
   document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = t(el.dataset.i18nPh); });
   document.querySelectorAll('[data-i18n-aria]').forEach((el) => { el.setAttribute('aria-label', t(el.dataset.i18nAria)); });
@@ -2592,7 +2889,7 @@ for (const sel of document.querySelectorAll('.lang-select')) {
     if (code === Object.keys(LANGS).find((c) => !CORE_LANGS.includes(c))) { const d = new Option('──────', ''); d.disabled = true; sel.append(d); }
     sel.append(new Option(info.name, code));
   }
-  sel.addEventListener('change', (e) => applyLang(e.target.value));
+  sel.addEventListener('change', (e) => { if (LANGS[e.target.value]) applyLang(e.target.value); });
 }
 
 // ======================= menu =======================
@@ -2633,7 +2930,11 @@ let lastAction = null, lastName = '';
 function startOnline(action) {
   lastAction = action;
   const sv=selectedServer(),state=serverState.get(sv?.id),peer=action.t==='p2pHost'||action.t==='p2pJoin';
-  if(!peer&&!sv?.offline&&(state?.down||state?.incompatible)){$('menu-status').textContent=t(state.incompatible?'rooms.version':'rooms.unavailable');return;}
+  if(!peer&&!sv?.offline&&state?.incompatible){lobbyStatus(t('rooms.version'));return;}
+  // 0.16.68 "down" only means the /config check gave up (often while the free server was still waking): it went
+  // stale and silently blocked Join / Quick match / Create while the room list showed the server up with players.
+  // Try the server itself (the socket reports a real failure) and check it again.
+  if(!peer&&!sv?.offline&&state?.down)pingServer(sv);
   initAudio();
   const name = $('name').value.trim();
   store.set('name', name);
@@ -2641,6 +2942,9 @@ function startOnline(action) {
   if (isTouch) document.documentElement.requestFullscreen?.().catch(() => {});
   connect(name, action);
 }
+// 0.16.68 lobby messages (connecting, room full, wrong version, server unavailable) also show on the start screen,
+// which covers the menu's status line: a Join from the room list no longer fails without a word
+function lobbyStatus(text) { $('menu-status').textContent = text; startMenuRef?.notice?.(text); }
 function enableMenuButtons() { for (const id of ['play', 'create', 'join-code', 'p2p-host', 'p2p-join']) $(id).disabled = false; }
 $('play').addEventListener('click', () => startOnline({ t: 'quickMatch' }));
 $('p2p-host').addEventListener('click', () => {
@@ -2809,7 +3113,7 @@ function renderServers() {
 
 // ---------- 0.16.44 Google sign-in through Firebase (web: pop-up; Android app: the phone's browser, then back) ----------
 function fbConfig() {
-  for (const sv of servers) { const st = serverState.get(sv.id); if (st?.firebase?.apiKey) return { ...FIREBASE_WEB, ...st.firebase }; }
+  for (const sv of servers) { const st = serverState.get(sv.id); if (st?.firebase?.apiKey) return { ...FIREBASE_WEB, ...st.firebase, authDomain: FIREBASE_WEB.authDomain }; } // the branded sign-in host wins over the server's
   return FIREBASE_WEB.apiKey ? FIREBASE_WEB : null;
 }
 const inApp = location.protocol === 'file:'; // the Android app loads the game from its own files
@@ -2931,11 +3235,13 @@ function selectGateMethod(method) {
   else paintGate();
 }
 function enterAsGuest() {
+  if (!document.body.classList.contains('is-gated')) return;
   clearGoogleSession();
   guestToken();
   store.set('gate', 'guest');
   showAccount();
   leaveGate();
+  startMenuRef?.show();
 }
 function enterAsGoogle() {
   if (!googleCredential) { selectGateMethod('google'); return; }
@@ -2948,6 +3254,63 @@ function openGate() {
   if ($('menu')) $('menu').inert = true;
   selectGateMethod(store.get('gate') === 'google' || googleCredential ? 'google' : 'guest');
 }
+function accountServerBase() {
+  const list = window.ARENA_SERVERS || ONLINE_SERVERS;
+  const cloud = list.find((sv) => sv && sv.url);
+  const sv = selectedServer();
+  if (sv && !sv.offline && sv.url) return String(sv.url).replace(/\/$/, '');
+  if (cloud?.url) return String(cloud.url).replace(/\/$/, '');
+  if (sv && !sv.offline) return '';
+  return '';
+}
+let accountWipeStarted = false;
+function finishAccountDeleted() {
+  if (accountWipeStarted) return;
+  accountWipeStarted = true;
+  clearAccountStorage(localStorage, sessionStorage);
+  myProfile = null;
+  try { clearGoogleSession(); } catch { /* firebase not loaded */ }
+  try { ws?.close(); } catch { /* already closed */ }
+  try { shopWs?.close(); } catch { /* already closed */ }
+  $('delete-account')?.classList.add('hidden');
+  $('pause')?.classList.add('hidden');
+  document.body.classList.remove('game-active');
+  location.href = location.pathname;
+}
+function wireAccountDelete() {
+  const box = $('delete-account');
+  if (!box) return;
+  if (window.DropHavocApp) {
+    for (const a of document.querySelectorAll('a[href="privacy/#delete"]')) a.href = 'https://kobifrah1991-svg.github.io/Drop-Havoc/privacy/#delete';
+  }
+  const dialog = createDeleteDialog({
+    request: () => requestAccountDelete({
+      fetchImpl: (url, opts) => fetch(url, opts),
+      base: accountServerBase(),
+      authorization: deleteAuthorization(googleCredential, store.get('guestToken', null)),
+      socket: ws && ws.readyState === 1 && !lobby?.offline ? ws : null,
+    }),
+    clearLocal: () => { clearAccountStorage(localStorage, sessionStorage); myProfile = null; },
+    onLoggedOut: finishAccountDeleted,
+  });
+  const sync = () => {
+    box.classList.toggle('hidden', !dialog.isOpen());
+    const msg = $('delete-account-msg');
+    if (msg) msg.textContent = dialog.messageKey() ? t(dialog.messageKey()) : '';
+    const yes = $('delete-account-yes');
+    if (yes) yes.disabled = dialog.isBusy();
+  };
+  for (const b of document.querySelectorAll('.account-delete-open')) b.addEventListener('click', (e) => { e.stopPropagation(); e.preventDefault(); dialog.open(); sync(); });
+  $('delete-account-no')?.addEventListener('click', (e) => { e.stopPropagation(); dialog.cancel(); sync(); });
+  $('delete-account-yes')?.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    const msg = $('delete-account-msg');
+    if (msg) msg.textContent = t('account.deleteWorking');
+    await dialog.confirm();
+    sync();
+  });
+  box.addEventListener('pointerdown', (e) => e.stopPropagation());
+}
 function bootGate() {
   if (googleCredential && !googleUser) {
     const profile = readGoogleProfile(googleCredential);
@@ -2955,7 +3318,7 @@ function bootGate() {
   }
   $('gate-guest')?.addEventListener('click', () => selectGateMethod('guest'));
   $('gate-google')?.addEventListener('click', () => selectGateMethod('google'));
-  $('gate-enter')?.addEventListener('click', enterAsGuest);
+  $('gate-enter')?.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse' && e.button !== 0) return; e.preventDefault(); enterAsGuest(); });
   $('gate-google-continue')?.addEventListener('click', enterAsGoogle);
   $('gate-google-other')?.addEventListener('click', () => { clearGoogleSession(); selectGateMethod('google'); });
   $('gate-switch')?.addEventListener('click', openGate);
@@ -2963,11 +3326,14 @@ function bootGate() {
     if ($('menu')) $('menu').inert = true;
     selectGateMethod(googleCredential ? 'google' : 'guest');
   }
+  wireAccountDelete();
 }
 
 // 0.16.55 The free online server sleeps when nobody plays and needs up to a minute to wake. A slow first answer is
 // "waking up", not "down": keep asking for ~90 s (each ask also nudges it awake) before calling it unavailable.
+const pinging = new Set(); // 0.16.68 one check per server at a time
 async function pingServer(sv, tries = 0) {
+  if (!tries) { if (pinging.has(sv.id)) return; pinging.add(sv.id); }
   const t0 = performance.now();
   try {
     const ctrl = new AbortController();
@@ -2980,7 +3346,9 @@ async function pingServer(sv, tries = 0) {
   } catch {
     if (tries < 7) { serverState.set(sv.id, { waking: true }); renderServers(); setTimeout(() => pingServer(sv, tries + 1), 3000); return; }
     serverState.set(sv.id, { down: true });
+    setTimeout(() => { if (serverState.get(sv.id)?.down) pingServer(sv); }, 30000); // 0.16.68 keep checking: a server that wakes later shows up (and its rooms) by itself
   }
+  pinging.delete(sv.id);
   renderServers();
 }
 
@@ -3089,9 +3457,10 @@ $('char-next').addEventListener('click', () => stepChar(1));
 initPreview();
 refreshPreview();
 
-let previewLast = performance.now();
+let previewLast = performance.now(), previewStopped = false;
 function previewFrame(now) {
-  if ($('menu').classList.contains('hidden')) return; // stop once the game starts
+  if (previewStopped || !preview.renderer) return;
+  if ($('menu').classList.contains('hidden')) { previewStopped = true; releaseRenderer(preview.renderer); preview.renderer = null; return; }
   requestAnimationFrame(previewFrame);
   if (document.body.classList.contains('is-gated')) return;
   const dt = Math.min(0.05, (now - previewLast) / 1000);
@@ -3138,7 +3507,7 @@ function frame(now) {
   minimapTick(now);pingTick();pingHudTick(now);animateNature(now/1000);animateStreet(now/1000);grass.update(camera.position);followSun(camera.position.x,camera.position.z);
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
-  if (me.id) { peds.update(dt, now / 1000, camera.position); smashTick(now); smashFx.update(dt); }
+  if (me.id) { peds.update(dt, now / 1000, camera.position); smashTick(); smashFx.update(dt); }
   gunShopTick(now, dt);
   evVis.update(dt, now, me.yaw + (me.vehicle ? carLook.yaw : 0));
   skydiveTick(dt, now); // every frame, so the wind stops and the altimeter hides after landing or death // people on the sidewalks; cars smashing props
@@ -3173,7 +3542,6 @@ function frame(now) {
     if (!chatOpen) {
       if (keys.has('KeyJ')) applyLook(me, carLook, turn, 0);
       if (keys.has('KeyL')) applyLook(me, carLook, -turn, 0);
-      if (keys.has('KeyI')) applyLook(me, carLook, 0, turn * 0.7);
       if (keys.has('KeyK')) applyLook(me, carLook, 0, -turn * 0.7);
     }
     if (false && freeMouse && !chatOpen) {
@@ -3333,6 +3701,7 @@ createIntro(); // opening screen, cinematic menu backdrop, two-column sign-in on
 const startMenu = createStartMenu({ t, store, currentMap: () => MAP.id, servers: () => servers,
   selectServer: (id) => { if (!id) return; selectedServerId = id; store.set('server', id); renderServers(); },
   httpBase, startOnline, nameInput: $('name'),
+  serverUp: (sv) => { if (serverState.get(sv.id)?.down) pingServer(sv); }, // 0.16.68 the room list reached it: re-check a stale "down"
   openMenu: () => { startMenu.hide(); $('menu').scrollTop = 0; },
   openShop, openGarage, openLeague: () => league.open() });
 { const backBtn = document.createElement('button'); backBtn.type = 'button'; backBtn.className = 'chip chip-btn'; backBtn.id = 'to-start'; backBtn.setAttribute('data-i18n', 'start.back'); backBtn.textContent = t('start.back');

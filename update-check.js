@@ -1,9 +1,10 @@
 // In-game update check: compares APP_VERSION to public/version.json and offers download/reload.
 import { APP_VERSION, cmpVer } from './shared/app-version.js';
+import { isPlayStore, shouldDownloadGameFiles } from './shared/play-update.js';
 
 function $(id) { return document.getElementById(id); }
 
-export { cmpVer, APP_VERSION };
+export { cmpVer, APP_VERSION, isPlayStore, shouldDownloadGameFiles };
 
 function detectChannel() {
   // Capacitor / custom WebView APK sets ARENA_OFFLINE and often lacks a normal browser chrome
@@ -60,6 +61,10 @@ export async function checkForUpdate(i18n) {
 
   $('update-current').textContent = APP_VERSION;
   $('update-latest').textContent = latest;
+  const rtl = lang === 'he' || lang === 'ar' || document.documentElement.dir === 'rtl';
+  const arrow = $('update-arrow');
+  // Hebrew/Arabic: the pair stays left-to-right so it reads 0.16.66 ← 0.16.67 (old, then the arrow, then new).
+  if (arrow) arrow.textContent = rtl ? '←' : '→';
   $('update-notes').textContent = notes;
   // refresh i18n labels if keys exist
   if (i18n?.t) {
@@ -75,10 +80,18 @@ export async function checkForUpdate(i18n) {
   const later = $('update-later');
   const tr = (k, v) => (i18n?.t ? i18n.t(k, v) : k);
 
-  // 0.16.53 Android app: new game files download by themselves with a progress bar, no installer screen; when they
-  // are in, one tap restarts the game on the new version. Only a newer app shell (minShell) still needs the APK.
   const app = window.DropHavocApp;
-  if (channel === 'android' && app?.updateGame && !((ch.minShell || 0) > (app.shell?.() || 0))) {
+  if (channel === 'android' && isPlayStore(app)) {
+    // Second layer: store() is "play" only when the shell was compiled with remote updates off.
+    // update() then opens the Play listing and does not download an APK.
+    go.onclick = () => { try { app?.update?.('https://play.google.com/store/apps/details?id=com.scitedragames.drophavoc'); } catch { /* store only */ } };
+    later.onclick = () => {
+      try { sessionStorage.setItem(dismissKey(latest), '1'); } catch { /* ignore */ }
+      banner.classList.add('hidden');
+    };
+    return { checked: true, update: true, current: APP_VERSION, latest, channel, mode: 'play' };
+  }
+  if (shouldDownloadGameFiles(app, channel, ch.minShell || 0)) {
     const notesEl = $('update-notes');
     const start = () => {
       go.disabled = true; go.onclick = null; go.textContent = tr('update.downloading', { n: 0 });
@@ -111,9 +124,7 @@ export async function checkForUpdate(i18n) {
       return;
     }
     const target = ch.url || remote.channels?.web?.url || '.';
-    // 0.16.53 Android app: download inside the game with a progress bar, then Android's installer opens (tap Update)
     const app = window.DropHavocApp;
-    if (channel === 'android' && app?.store?.() === 'play') { app.update(target); return; } // Play build: opens the store page
     if (channel === 'android' && app?.update) {
       const t = tr;
       const notesEl = $('update-notes');
