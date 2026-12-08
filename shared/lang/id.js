@@ -663,4 +663,18 @@ export default {
   'voice.report': "Laporkan",
   'voice.block': "Blokir",
   'voice.unblock': "Buka blokir",
+  // LOCKED A live events (flags default off)
+  'liveEvent.neon.title': "Neon Strike",
+  'liveEvent.neon.line': "Neon Strike — kamuflase menyala seharga 1200 · bungkus senjata gratis dari event",
+  'liveEvent.neon.note': "Kamuflase neon tetap 1200 CR harga penuh, tanpa diskon. Selesaikan pertandingan online untuk bungkus senjata gratis, tanpa kredit.",
+  'liveEvent.supply.title': "Demam Suplai",
+  'liveEvent.supply.line': "Demam Suplai — lebih banyak peti di peta · lencana Runner terbatas",
+  'liveEvent.supply.note': "Hanya peti di dalam pertandingan, bukan kotak toko. Tag Supply Runner berlaku sampai event selesai dan bukan papan nama.",
+  'liveEvent.timer': "Sisa {time} · UTC",
+  'liveEvent.wrap.got': "Bungkus neon gratis ditambahkan ke akunmu. Tanpa kredit.",
+  'liveEvent.wrap.keep': "Bungkus neon · tetap dimiliki · tidak dijual",
+  'liveEvent.wrap.pending': "Bungkus senjata gratis setelah pertandingan online. Tidak dijual.",
+  'liveEvent.runner.got': "Tag Supply Runner sementara sampai event selesai. Bukan papan nama.",
+  'liveEvent.runner.until': "Supply Runner · sementara sampai {time} UTC",
+  'liveEvent.featured': "Unggulan · harga penuh {n} CR",
 };

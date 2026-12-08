@@ -663,4 +663,18 @@ export default {
   'voice.report': "Denunciar",
   'voice.block': "Bloquear",
   'voice.unblock': "Desbloquear",
+  // LOCKED A live events (flags default off)
+  'liveEvent.neon.title': "Neon Strike",
+  'liveEvent.neon.line': "Neon Strike — camuflagem brilhante por 1200 · envoltório de arma grátis do evento",
+  'liveEvent.neon.note': "A camuflagem neon continua 1200 CR pelo preço cheio, sem desconto. Termine uma partida online e ganhe um envoltório de arma grátis, sem créditos.",
+  'liveEvent.supply.title': "Frenesi de suprimentos",
+  'liveEvent.supply.line': "Frenesi de suprimentos — mais caixas no mapa · emblema Runner por tempo limitado",
+  'liveEvent.supply.note': "Só caixas dentro da partida, não é uma caixa da loja. A etiqueta Supply Runner dura até o fim do evento e não é uma placa de nome.",
+  'liveEvent.timer': "Faltam {time} · UTC",
+  'liveEvent.wrap.got': "Envoltório neon grátis adicionado à sua conta. Sem créditos.",
+  'liveEvent.wrap.keep': "Envoltório neon · fica com você · não está à venda",
+  'liveEvent.wrap.pending': "Envoltório de arma grátis após uma partida online. Não está à venda.",
+  'liveEvent.runner.got': "Etiqueta temporária Supply Runner até o fim do evento. Não é uma placa de nome.",
+  'liveEvent.runner.until': "Supply Runner · temporário até {time} UTC",
+  'liveEvent.featured': "Destaque · preço cheio {n} CR",
 };

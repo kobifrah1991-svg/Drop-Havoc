@@ -192,6 +192,20 @@ export function createEconomy({ dataDir, remotes = [firestoreStore(), redisStore
     return accounts[id];
   }
 
+  // Event cosmetics. wrap.neon is kept and is not a shop slot.
+  // supply-runner is temporary and is never a nameplate.
+  function eventView(acc, now = Date.now()) {
+    const wrap = acc?.eventGrants?.['wrap.neon'] || null;
+    const runner = acc?.eventTags?.['supply-runner'] || null;
+    const runnerUntil = runner && Number(runner.expiresAt) > now ? runner.expiresAt : null;
+    return {
+      wrapNeon: !!wrap,
+      wrapAt: wrap?.at || null,
+      supplyRunnerUntil: runnerUntil,
+      nameplate: null,
+    };
+  }
+
   // Reset the daily/weekly earn buckets when the UTC day or week changes. Does not pay anything
   // and does not touch the login streak: a missed day is not a debit and does not wipe progress.
   function rollover(acc, now) {
@@ -313,6 +327,7 @@ export function createEconomy({ dataDir, remotes = [firestoreStore(), redisStore
       },
       rotation: { daily: rot.daily.map((item) => item.id), featured: rot.featured.id },
       prefs: acc.prefs || {}, purchases: (acc.purchases || []).length, updated: acc.updated || null,
+      events: eventView(acc, now),
     };
   };
 
@@ -452,6 +467,42 @@ export function createEconomy({ dataDir, remotes = [firestoreStore(), redisStore
     saveNow();
     return true;
   }
+
+  // Free neon weapon wrap. One grant per account, kept after the event.
+  // credits are not changed. The wrap is not pushed into owned[] or SLOTS.
+  function grantNeonWrap(id, now = Date.now()) {
+    const acc = get(id);
+    if (!acc) return { ok: false, creditsDelta: 0, item: 'wrap.neon' };
+    const before = acc.credits;
+    acc.eventGrants = acc.eventGrants || {};
+    const repeat = !!acc.eventGrants['wrap.neon'];
+    if (!repeat) acc.eventGrants['wrap.neon'] = { at: now, keep: true, source: 'neon-strike' };
+    acc.credits = before;
+    saveNow();
+    return { ok: true, repeat, creditsDelta: 0, item: 'wrap.neon', keep: true };
+  }
+
+  // Temporary Supply Runner tag. Expires at the event end. Not a nameplate, not sold.
+  function grantSupplyRunner(id, expiresAt, now = Date.now()) {
+    const acc = get(id);
+    if (!acc) return { ok: false, creditsDelta: 0, item: 'supply-runner' };
+    const exp = Number(expiresAt);
+    if (!Number.isFinite(exp) || exp <= now) return { ok: false, creditsDelta: 0, item: 'supply-runner' };
+    const before = acc.credits;
+    const owned = acc.owned.slice();
+    acc.eventTags = acc.eventTags || {};
+    const prev = acc.eventTags['supply-runner'];
+    acc.eventTags['supply-runner'] = { at: prev?.at || now, expiresAt: exp };
+    acc.credits = before;
+    acc.owned = owned;
+    saveNow();
+    return { ok: true, creditsDelta: 0, item: 'supply-runner', expiresAt: exp, nameplate: false };
+  }
+
+  function hasNeonWrap(id) {
+    const acc = id && accounts[id];
+    return !!acc?.eventGrants?.['wrap.neon'];
+  }
   // Training vs bots runs in the browser; its results are reported here and paid with the same rules,
   // but capped and rate-limited because the client simulated the match.
   const lastPractice = new Map();
@@ -474,5 +525,5 @@ export function createEconomy({ dataDir, remotes = [firestoreStore(), redisStore
   // Full save of one player (downloadable backup)
   const backup = (id) => { const acc = id && accounts[id]; return acc ? { game: 'Drop Havoc', account: id, at: new Date().toISOString(), data: acc } : null; };
   const storage = ['file', ...remotes.map((r) => r.name || 'upstash')].join('+');
-  return { has: (id) => !!(id && accounts[id]), leagueTable, leagueRank, seasonOf, accountId, get, profile, cosmetics, award, practice, setPrefs, backup, setName, buy, equip, grant, loot, deleteAccount, catalog: SHOP, flush: saveNow, ready, storage, storeStatus: () => ({ ...status, accounts: Object.keys(accounts).length }) };
+  return { has: (id) => !!(id && accounts[id]), leagueTable, leagueRank, seasonOf, accountId, get, profile, cosmetics, award, practice, setPrefs, backup, setName, buy, equip, grant, loot, grantNeonWrap, grantSupplyRunner, hasNeonWrap, deleteAccount, catalog: SHOP, flush: saveNow, ready, storage, storeStatus: () => ({ ...status, accounts: Object.keys(accounts).length }) };
 }

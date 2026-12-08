@@ -663,4 +663,18 @@ export default {
   'voice.report': "Bildir",
   'voice.block': "Engelle",
   'voice.unblock': "Engeli kaldır",
+  // LOCKED A live events (flags default off)
+  'liveEvent.neon.title': "Neon Strike",
+  'liveEvent.neon.line': "Neon Strike — 1200'e parlayan kamuflaj · etkinliğe özel ücretsiz silah kaplaması",
+  'liveEvent.neon.note': "Neon kamuflaj indirimsiz, tam fiyat 1200 CR olarak kalır. Ücretsiz silah kaplaması için bir çevrim içi maçı bitir, kredi yok.",
+  'liveEvent.supply.title': "Malzeme Çılgınlığı",
+  'liveEvent.supply.line': "Malzeme Çılgınlığı — haritada daha çok sandık · sınırlı süreli Runner rozeti",
+  'liveEvent.supply.note': "Yalnızca maç içi sandıklar, mağaza kutusu değil. Supply Runner etiketi etkinlik bitene kadar sürer ve isim plakası değildir.",
+  'liveEvent.timer': "{time} kaldı · UTC",
+  'liveEvent.wrap.got': "Ücretsiz neon kaplama hesabına eklendi. Kredi yok.",
+  'liveEvent.wrap.keep': "Neon kaplama · kalıcı · satılmaz",
+  'liveEvent.wrap.pending': "Çevrim içi maçtan sonra ücretsiz silah kaplaması. Satılmaz.",
+  'liveEvent.runner.got': "Etkinlik bitene kadar geçici Supply Runner etiketi. İsim plakası değildir.",
+  'liveEvent.runner.until': "Supply Runner · {time} UTC'ye kadar geçici",
+  'liveEvent.featured': "Öne çıkan · tam fiyat {n} CR",
 };

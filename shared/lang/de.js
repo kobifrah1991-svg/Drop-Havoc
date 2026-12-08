@@ -663,4 +663,18 @@ export default {
   'voice.report': "Melden",
   'voice.block': "Blockieren",
   'voice.unblock': "Entblocken",
+  // LOCKED A live events (flags default off)
+  'liveEvent.neon.title': "Neon Strike",
+  'liveEvent.neon.line': "Neon Strike — Leucht-Tarnung für 1200 · Waffen-Wrap gratis zum Event",
+  'liveEvent.neon.note': "Die Neon-Tarnung bleibt bei vollen 1200 CR, ohne Rabatt. Beende ein Online-Match für einen kostenlosen Waffen-Wrap, ohne Credits.",
+  'liveEvent.supply.title': "Nachschub-Rausch",
+  'liveEvent.supply.line': "Nachschub-Rausch — mehr Kisten auf der Karte · zeitlich begrenztes Runner-Abzeichen",
+  'liveEvent.supply.note': "Nur Kisten im Match, keine Kiste im Shop. Das Supply-Runner-Tag gilt bis zum Ende des Events und ist kein Namensschild.",
+  'liveEvent.timer': "Noch {time} · UTC",
+  'liveEvent.wrap.got': "Kostenloser Neon-Wrap deinem Konto hinzugefügt. Keine Credits.",
+  'liveEvent.wrap.keep': "Neon-Wrap · bleibt · nicht verkäuflich",
+  'liveEvent.wrap.pending': "Kostenloser Waffen-Wrap nach einem Online-Match. Nicht verkäuflich.",
+  'liveEvent.runner.got': "Temporäres Supply-Runner-Tag bis zum Ende des Events. Kein Namensschild.",
+  'liveEvent.runner.until': "Supply Runner · temporär bis {time} UTC",
+  'liveEvent.featured': "Empfohlen · voller Preis {n} CR",
 };
