@@ -663,4 +663,18 @@ export default {
   'voice.report': "Signaler",
   'voice.block': "Bloquer",
   'voice.unblock': "Débloquer",
+  // LOCKED A live events (flags default off)
+  'liveEvent.neon.title': "Neon Strike",
+  'liveEvent.neon.line': "Neon Strike — camouflage lumineux à 1200 · habillage d'arme offert pendant l'événement",
+  'liveEvent.neon.note': "Le camouflage néon reste à 1200 CR, plein tarif, sans remise. Termine une partie en ligne pour un habillage d'arme gratuit, sans crédits.",
+  'liveEvent.supply.title': "Frénésie de ravitaillement",
+  'liveEvent.supply.line': "Frénésie de ravitaillement — plus de caisses sur la carte · badge Runner limité",
+  'liveEvent.supply.note': "Caisses en partie uniquement, pas une boîte de la boutique. Le tag Supply Runner dure jusqu'à la fin de l'événement et n'est pas une plaque de nom.",
+  'liveEvent.timer': "Encore {time} · UTC",
+  'liveEvent.wrap.got': "Habillage néon gratuit ajouté à ton compte. Sans crédits.",
+  'liveEvent.wrap.keep': "Habillage néon · conservé · pas en vente",
+  'liveEvent.wrap.pending': "Habillage d'arme gratuit après une partie en ligne. Pas en vente.",
+  'liveEvent.runner.got': "Tag Supply Runner temporaire jusqu'à la fin de l'événement. Ce n'est pas une plaque de nom.",
+  'liveEvent.runner.until': "Supply Runner · temporaire jusqu'à {time} UTC",
+  'liveEvent.featured': "À la une · plein tarif {n} CR",
 };

@@ -1071,8 +1071,7 @@ body.start-open #menu { visibility: hidden; } /* the start flow replaces the old
 .fb-google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; width: min(300px, 100%); margin: 0 auto; padding: 11px 18px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: #fff; color: #1f1f1f; font: 700 15px/1.2 Rubik, Arial, sans-serif; cursor: pointer; }
 .fb-google:hover { filter: brightness(.95); }
 
-/* ================= 0.16.44 phone HUD layout: nothing overlaps (measured by tools/hud-overlap check) =================
-   Left: buttons (≡, pause, chat, scores / voice, camera) and under them the car button and kill feed.
+/* ================= 0.16.44 phone HUD layout: nothing overlaps (measured by tools/hud-overlap check) ==========   Left: buttons (≡, pause, chat, scores / voice, camera) and under them the car button and kill feed.
    Right corner: minimap; beside it HP and weapon; under them streak and bonuses.
    Centre top (between the two sides): timer + leader, room code under it, altimeter / passive switch under that.  */
 body.touch { --mm: 84px; --hw: 176px; --hr: calc(var(--mm) + 16px + env(safe-area-inset-right, 0px)); --gapL: calc(238px + env(safe-area-inset-left, 0px)); }
@@ -1393,3 +1392,27 @@ h1.dh-logo span { background: linear-gradient(180deg, #ffa03a 0%, #ff6a12 52%, #
 @media (orientation: landscape) and (min-width: 600px) and (min-height: 600px) {
   body.touch #coach { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); width: min(420px, calc(100vw - 520px)); min-width: 240px; }
 }
+=======
+/* LOCKED A lobby banner. Hidden unless the server sets DH_EVENT_BANNER. Not a touch control.
+   Marketing lines are HTML over the PNG. They are not baked into the image. */
+.event-banner { grid-column: 1 / -1; padding: 0; border-radius: 16px; background: rgba(8,10,24,.82); border: 1px solid rgba(0,229,255,.35); overflow: hidden; }
+.event-banner[hidden], .event-banner.hidden { display: none; }
+.event-banner-art { position: relative; }
+#event-banner-img { display: block; width: 100%; height: auto; max-height: 280px; object-fit: cover; object-position: center; border-radius: 0; }
+.event-banner-overlay { position: absolute; inset-inline: 0; bottom: 0; display: flex; flex-direction: column; gap: 2px; padding: 28px 16px 12px; background: linear-gradient(transparent, rgba(0,0,0,.88)); pointer-events: none; }
+.event-banner-overlay b { font-size: 14px; letter-spacing: .04em; text-transform: none; }
+.event-banner-overlay p { margin: 0; font-size: 16px; font-weight: 800; line-height: 1.35; }
+.event-banner-overlay span { font-variant-numeric: tabular-nums; color: #9ff; font-weight: 800; font-size: 13px; }
+#event-banner-mark { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; margin-top: 4px; }
+#event-banner-mark[hidden] { display: none; }
+#event-banner-grants { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px 10px; }
+#event-banner-grants:empty { display: none; }
+.event-grant { display: flex; align-items: center; gap: 8px; }
+.event-grant img { width: 42px; height: 42px; object-fit: cover; border-radius: 8px; }
+.event-shop-note { margin: 0 0 8px; color: #9ff; font-weight: 800; }
+.shop-card.featured { outline: 1px solid rgba(0,229,255,.7); }
+.shop-card .event-tile { width: 100%; height: 72px; object-fit: cover; border-radius: 8px; }
+/* Screen blend drops the PNG's black field. Center stays clear. No gameplay effect. */
+#neon-kill-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0; background: url('img/events/neon-strike/fx.killflash.neon.png') center / cover no-repeat; mix-blend-mode: screen; }
+#neon-kill-flash.on { opacity: 1; }
+.kf.neon { box-shadow: inset 0 0 0 1px rgba(0,229,255,.65); }

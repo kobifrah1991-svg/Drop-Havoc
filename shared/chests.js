@@ -22,17 +22,27 @@ export function rollLoot(rare, random = Math.random) {
   return { kind, loot: { ammo: 1 } };
 }
 export const REFILL = { ms: 90000, rareMs: 180000, clearM: 25 };
-export function createChests(map, { broadcast, send, reward, grantEquipment, random = Math.random }) {
+export function createChests(map, { broadcast, send, reward, grantEquipment, onOpen, rareBoost, random = Math.random }) {
   const solid = Object.assign(map.boxes.filter((b) => !b.chest), { ramps: map.boxes.ramps, pads: map.boxes.pads });
   // Loot spots: former crate spots (rare ones roll two items, the second being gear) and floor spots
   const spots = [...(map.chests || []).map((c) => ({ p: c.p, rare: !!c.rare, n: c.rare ? 2 : 1, chance: 1 })),
     ...(map.floorLoot || []).map((f) => ({ p: f.p, rare: !!f.rare, n: 1, chance: f.chance ?? 0.7 }))];
   let drops = [], round = 0;
+  // LOCKED A Supply Frenzy only: some non-rare loot spots roll on the existing rare table for this match.
+  // The chance comes from shared/live-events.js (PLACEHOLDER 0.35). No new credit amount.
+  function eventRareSpots() {
+    const boost = typeof rareBoost === 'function' ? rareBoost() : rareBoost;
+    const chance = Number(boost?.chance) || 0;
+    const rnd = boost?.random || random;
+    return spots.map((s) => chance > 0 && !s.rare && rnd() < chance);
+  }
   const dropState = () => drops.filter((d) => !d.taken).map(({ id, p, kind, loot, origin }) => ({ id, p, kind, loot, origin }));
   const state = () => [];
   function seed() {
     drops = []; round++; // ids change every match, so clients rebuild items that were re-rolled
-    spots.forEach((s, i) => {
+    const promoted = eventRareSpots();
+    spots.forEach((s0, i) => {
+      const s = promoted[i] ? { ...s0, rare: true, eventRare: true } : s0;
       if (random() > s.chance) return;
       for (let k = 0; k < s.n; k++) {
         let item = rollLoot(s.rare, random);
@@ -42,7 +52,7 @@ export function createChests(map, { broadcast, send, reward, grantEquipment, ran
         }
         // Two items on one spot sit side by side, inside the old crate footprint
         const p = [s.p[0] + (s.n > 1 ? (k ? 0.35 : -0.35) : 0), s.p[1], s.p[2]];
-        drops.push({ id: `loot-${round}-${i}-${k}`, p, origin: p, kind: item.kind, loot: item.loot, taken: false, rare: s.rare, spot: i, k });
+        drops.push({ id: `loot-${round}-${i}-${k}`, p, origin: p, kind: item.kind, loot: item.loot, taken: false, rare: s.rare, eventRare: !!s.eventRare, spot: i, k });
       }
     });
   }
@@ -56,6 +66,8 @@ export function createChests(map, { broadcast, send, reward, grantEquipment, ran
     // The item stays if it would do nothing (full health and a bandage, a weaker vest than yours)
     if (grantEquipment(player, item.loot) === false) return false;
     item.taken = true; item.takenAt = Date.now();
+    // Live events (Supply Frenzy): picking up loot counts as the old "chest open" for the temporary runner tag
+    onOpen?.(player, { id: item.id, rare: !!item.rare, eventRare: !!item.eventRare });
     if (item.kind === 'credits') reward?.(player, item.loot);
     send(player, { t: 'chestReward', kind: item.kind, ...item.loot });
     // Only the change goes out: one id instead of the whole loot list
