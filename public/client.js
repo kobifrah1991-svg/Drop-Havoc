@@ -6,7 +6,7 @@ import { setCharacterGear, buildVest, buildHelmet } from './gear-visuals.js';
 import { unpackGear } from './shared/gear.js';
 import { mountRooms } from './room-browser.js';
 import { createVehicleVisuals } from './vehicle-visuals.js';
-import { vehiclePrompts, CAR_HP, carDims, carParts } from './shared/vehicles.js';
+import { vehiclePrompts, vehicleHudButtons, CAR_HP, carDims, carParts } from './shared/vehicles.js';
 let lastDrive='',touchHb=false,mapPicker=null,startMenuRef=null;
 import { MAP } from './shared/map.js';
 import { FISTS, WEAPONS, WEAPON_ORDER, LOADOUT } from './shared/weapons.js';
@@ -20,7 +20,8 @@ import { createLeague } from './league.js';
 import { createStartMenu } from './start-menu.js';
 import { createContactShadows } from './contact-shadows.js';
 import { CAR_HALF } from './shared/vehicles.js';
-import { FIREBASE_WEB, SIGNIN_PAGE, discoverFirebase } from './shared/firebase-web.js';
+import { FIREBASE_WEB, SIGNIN_PAGE, SIGNIN_SERVER, discoverFirebase } from './shared/firebase-web.js';
+import { sha256B64url } from './shared/sha256.js';
 import { t, LANGS, CORE_LANGS, getLang, setLang, detectLang, setTouch } from './shared/i18n.js';
 import { ECONOMY, SHOP, itemById, rotationAt } from './shared/shop.js';
 import { PAYWALL_ENABLED } from './shared/entitlements.js';
@@ -32,7 +33,7 @@ import { BRAND } from './shared/brand.js';
 import { applyLook, viewButtonAction } from './shared/car-look.js';
 const carLook = { yaw: 0, pitch: 0 };
 import { canSlide, slideRecoverStance } from './shared/physics.js';
-import { minimapVisible, minimapMarkers, drawMinimap, landmarks as mmLandmarks, MINIMAP_HZ, unproject as mmToWorld } from './shared/minimap.js';
+import { minimapVisible, minimapToggleOn, minimapMarkers, drawMinimap, landmarks as mmLandmarks, MINIMAP_HZ, unproject as mmToWorld } from './shared/minimap.js';
 import { checkForUpdate, APP_VERSION } from './update-check.js';
 import { createDeleteDialog, requestAccountDelete, deleteAuthorization, clearAccountStorage, deleteErrorKey } from './account-delete.js';
 import { nextOverlay } from './shared/overlay-order.js';
@@ -1644,13 +1645,24 @@ const ROLE_RANK = { Player: 0, Moderator: 1, Admin: 2, Owner: 3 };
 // action: { t: 'p2pHost', mode } | { t: 'p2pJoin', code } play with friends device to device (see p2p.js)
 // 0.16.13: Rivals-style drop-zone picker on a mini-map before the match (city map).
 let dropZone=null;
+function lockMapPicker(on){
+  document.body.classList.toggle('drop-open', !!on);
+  const sheet=document.getElementById('map-picker');
+  if(!sheet)return;
+  sheet.inert=!!on;
+  if(on)sheet.setAttribute('data-drop-lock','1');else sheet.removeAttribute('data-drop-lock');
+}
 function pickDrop(){return new Promise(res=>{if(MAP.id!=='city'){res(true);return;}
- const ov=document.createElement('div');ov.id='drop-picker';ov.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(8,10,14,.88);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#fff;font-family:inherit';
- const h=document.createElement('h2');h.textContent=t('drop.title');h.style.margin='0';const cv=document.createElement('canvas'),S=Math.min(360,innerWidth-40,innerHeight-170);cv.width=cv.height=S;cv.style.cssText='border:2px solid #ffb34d;border-radius:10px;touch-action:none;cursor:crosshair';
- const go=document.createElement('button');go.textContent=t('drop.go');go.style.cssText='font-size:18px;padding:10px 28px;border-radius:10px;border:0;background:#ffb34d;font-weight:700';
- const rnd=document.createElement('button');rnd.textContent=t('drop.random');rnd.style.cssText='padding:6px 18px;border-radius:8px;border:1px solid #888;background:transparent;color:#fff';
- const cancel=document.createElement('button');cancel.id='drop-cancel';cancel.type='button';cancel.textContent=t('hud.notNow');cancel.style.cssText='padding:6px 18px;border-radius:8px;border:1px solid #888;background:transparent;color:#fff';
- const B=MAP.bounds||111,toPx=v=>(v+B)/(2*B)*S,ctx=cv.getContext('2d');let sel=store.get('dropZone',null);
+ lockMapPicker(true);
+ const ov=document.createElement('div');ov.id='drop-picker';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');
+ const h=document.createElement('h2');h.textContent=t('drop.title');
+ const cv=document.createElement('canvas');cv.id='drop-map';
+ const actions=document.createElement('div');actions.className='drop-actions';
+ const go=document.createElement('button');go.id='drop-go';go.type='button';go.textContent=t('drop.go');
+ const rnd=document.createElement('button');rnd.id='drop-random';rnd.type='button';rnd.textContent=t('drop.random');
+ const cancel=document.createElement('button');cancel.id='drop-cancel';cancel.type='button';cancel.textContent=t('hud.notNow');
+ const B=MAP.bounds||111,ctx=cv.getContext('2d');let sel=store.get('dropZone',null),S=160;
+ const toPx=v=>(v+B)/(2*B)*S;
  function draw(){ctx.fillStyle='#3d4a37';ctx.fillRect(0,0,S,S);for(const b of MAP.boxes){if(b.invisible||b.vehicle||b.max[1]<1.5||b.max[0]-b.min[0]>100)continue;ctx.fillStyle='#8a8f94';ctx.fillRect(toPx(b.min[0]),toPx(b.min[2]),Math.max(1,toPx(b.max[0])-toPx(b.min[0])),Math.max(1,toPx(b.max[2])-toPx(b.min[2])));}
   ctx.fillStyle='#272f35';for(const c of [...(MAP.roads||[-38,0,38]),...(MAP.ring?[-MAP.ring,MAP.ring]:[])]){ctx.fillRect(toPx(c-5),0,toPx(c+5)-toPx(c-5),S);ctx.fillRect(0,toPx(c-5),S,toPx(c+5)-toPx(c-5));}
   // 0.16.44: roundabouts (asphalt circle + green island) and the central plaza
@@ -1658,10 +1670,17 @@ function pickDrop(){return new Promise(res=>{if(MAP.id!=='city'){res(true);retur
   for(const r of MAP.roundabouts||[]){circ(r.p[0],r.p[2],r.R,'#272f35');circ(r.p[0],r.p[2],r.r,'#4f6b3f');}
   if(MAP.plaza)circ(MAP.plaza.p[0],MAP.plaza.p[2],MAP.plaza.R,'#9a958a');
   if(sel){ctx.strokeStyle='#ffb34d';ctx.lineWidth=3;ctx.beginPath();ctx.arc(toPx(sel[0]),toPx(sel[1]),12,0,7);ctx.stroke();ctx.fillStyle='#ffb34d';ctx.beginPath();ctx.arc(toPx(sel[0]),toPx(sel[1]),4,0,7);ctx.fill();}}
+ function fit(){
+  // Title + a 48px action row + padding must stay inside a 390px-tall phone, with the map in what remains.
+  const next=Math.max(96,Math.min(280,innerWidth-24,innerHeight-112));
+  if(next===S&&cv.width===S)return;
+  S=next;cv.width=cv.height=S;draw();
+ }
  cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect();sel=[(e.clientX-r.left)/r.width*2*B-B,(e.clientY-r.top)/r.height*2*B-B].map(n=>Math.round(Math.max(-95,Math.min(95,n))));draw();});
- const done=()=>{dropZone=sel;store.set('dropZone',sel);ov.remove();res(true);};go.onclick=done;rnd.onclick=()=>{sel=null;done();};
- cancel.onclick=()=>{ov.remove();res(false);};
- draw();ov.append(h,cv,go,rnd,cancel);document.body.append(ov);});}
+ const close=()=>{ov.remove();lockMapPicker(false);window.removeEventListener('resize',fit);};
+ const done=()=>{dropZone=sel;store.set('dropZone',sel);close();res(true);};go.onclick=done;rnd.onclick=()=>{sel=null;done();};
+ cancel.onclick=()=>{close();res(false);};
+ actions.append(go,rnd,cancel);ov.append(h,cv,actions);document.body.append(ov);fit();window.addEventListener('resize',fit);});}
 function connect(name, action = { t: 'quickMatch' }, offline = !!selectedServer()?.offline) {
   if(action.t==='rejoin'||window.__noDropPick)return connectNow(name,action,offline);
   pickDrop().then((go)=>{if(go!==false)connectNow(name,action,offline);});
@@ -1970,6 +1989,7 @@ function onMatch(m) {
     {const n=awardCoins(won);setTimeout(()=>{$('xp-line').textContent+=t('garage.earned',{n});},0);}
     if (lobby?.offline || lobby?.p2p) { awardXp(won); queuePracticeSync(won); } else { $('xp-line').textContent = ''; $('next-goal').textContent = ''; }
     $('end').classList.remove('hidden');
+    $('end-menu')?.focus();
     const tick = () => {
       const s = Math.max(0, Math.ceil((m.next - Date.now()) / 1000));
       $('end-next').textContent = t(m.mode && m.mode !== 'ffa' ? 'end.toLobby' : 'end.next', { s });
@@ -2127,6 +2147,22 @@ function pauseGame(){wheel.close(false);qDown=false;
 }
 $('pause-resume').onclick=e=>{e.stopPropagation();initAudio();if(isTouch||freeMouse){gamePaused=false;document.body.classList.add('game-active');$('pause').classList.add('hidden');}else lockPointer();};
 function leaveMatch(){net({t:'leaveRoom'});clearInterval(pinger);ws?.close();location.href=location.pathname;}
+{
+  const endMenu = $('end-menu');
+  let endLeaving = false;
+  let down = null;
+  const goMenu = (e) => { e?.stopPropagation?.(); if (endLeaving) return; endLeaving = true; leaveMatch(); };
+  endMenu?.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+  endMenu?.addEventListener('pointerup', (e) => {
+    if (!down || down.id !== e.pointerId) return;
+    const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+    down = null;
+    if (moved > 16) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    goMenu(e);
+  });
+  endMenu?.addEventListener('click', (e) => { e.preventDefault(); goMenu(e); });
+}
 function askExit(e){
   e?.stopPropagation?.(); e?.preventDefault?.();
   $('exit-confirm').classList.remove('hidden');
@@ -2276,7 +2312,7 @@ function closeTopOverlay() {
     case 'exit': $('exit-no')?.click(); return true;
     case 'invite': $('invite').querySelector('.no')?.click(); return true;
     case 'update': $('update-later')?.click(); return true;
-    case 'end': $('end').classList.add('hidden'); return true;
+    case 'end': $('end-menu')?.click(); return true;
     case 'quick': toggleQuick(); return true;
     case 'chat': closeChat(false); return true;
     case 'pauseSettings': $('pz-back').click(); return true;
@@ -3132,7 +3168,7 @@ function setFirebaseSession(idToken, refresh) {
   store.set('gate', 'google'); showAccount(); leaveGate();
   if (ws?.readyState === 1) net({ t: 'auth', protocol: GAME_PROTOCOL, credential: googleCredential, guestToken: guestToken() }); // already connected: sign this session in
 }
-window.dropHavocSignIn = (t, r) => { if (t) setFirebaseSession(t, r); }; // called by the Android app after browser sign-in
+window.dropHavocSignIn = (t, r) => { if (t) setFirebaseSession(t, r); }; // not used for a link: the app claims a one-time code itself
 discoverFirebase().then((ok) => { if (ok) refreshGoogleButton(); }); // settings published by the studio's Firebase site
 // Keep the sign-in alive: Firebase ID tokens last an hour, the refresh token gets a new one
 async function refreshFirebase() {
@@ -3151,10 +3187,58 @@ setInterval(() => { if (String(googleCredential || '').startsWith('fb:')) refres
 // strict browsers) -> continue with a full-page redirect and finish when the page comes back; Firebase setup
 // problems are named in plain words (domain not authorised, Google provider off) instead of a bare error code.
 const googleErr = (e) => { const c = String(e?.code || e?.message || e || ''); const k = /unauthorized-domain/.test(c) ? 'gate.errDomain' : /operation-not-allowed|configuration-not-found/.test(c) ? 'gate.errProvider' : /network/.test(c) ? 'gate.errNetwork' : /cancelled|closed-by-user/.test(c) ? 'gate.errClosed' : ''; return (k ? t(k) : t('gate.googleFail')) + (c ? ' (' + c + ')' : ''); };
+// Android: the WebView cannot run Google sign-in. Open the browser with a challenge only. The verifier stays here
+// and is what POST /auth/claim uses, so another app or page cannot hand this WebView a session.
+let appSignInPending = false, signPollTimer = null, signGen = 0;
+function randomVerifier() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+function stopSignInPoll() {
+  signGen++;
+  appSignInPending = false;
+  if (signPollTimer) { clearInterval(signPollTimer); signPollTimer = null; }
+  try { sessionStorage.removeItem('dh.signVerifier'); } catch { /* storage blocked */ }
+}
+function pollSignIn(verifier) {
+  const gen = ++signGen;
+  appSignInPending = true;
+  if (signPollTimer) clearInterval(signPollTimer);
+  const started = Date.now();
+  const tick = async () => {
+    if (gen !== signGen) return;
+    if (Date.now() - started > 5 * 60 * 1000) { stopSignInPoll(); return; }
+    try {
+      const res = await fetch(SIGNIN_SERVER + '/auth/claim', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ verifier }), cache: 'no-store', referrerPolicy: 'no-referrer' });
+      if (gen !== signGen) return;
+      if (res.status === 404 || res.status === 429 || res.status >= 500) return;
+      if (!res.ok) { stopSignInPoll(); return; }
+      const j = await res.json();
+      if (!j.idToken || gen !== signGen) return;
+      stopSignInPoll();
+      setFirebaseSession(j.idToken, j.refreshToken || '');
+    } catch { /* server asleep or offline: the next tick tries again */ }
+  };
+  tick();
+  signPollTimer = setInterval(tick, 2000);
+}
+function beginAppSignIn() {
+  const verifier = randomVerifier();
+  try { sessionStorage.setItem('dh.signVerifier', verifier); } catch { /* the poll still holds it in memory */ }
+  const st = $('gate-google-status');
+  if (st) st.textContent = t('gate.appWait');
+  pollSignIn(verifier);
+  const join = SIGNIN_PAGE.includes('?') ? '&' : '?';
+  location.href = SIGNIN_PAGE + join + 'state=' + encodeURIComponent(sha256B64url(verifier));
+}
+try { const pending = sessionStorage.getItem('dh.signVerifier'); if (inApp && pending && !googleCredential) pollSignIn(pending); } catch { /* storage blocked */ }
 async function firebaseSignIn() {
   const st = $('gate-google-status');
   if (!fbConfig()) { if (st) st.textContent = t('gate.googleLoading'); if (!(await discoverFirebase()) || !fbConfig()) { if (st) st.textContent = t('gate.googleNotSet'); return; } }
-  if (inApp) { location.href = SIGNIN_PAGE; return; } // the app hands this link to the phone's browser
+  if (inApp) { beginAppSignIn(); return; } // the app hands this https link to the phone's browser
   let fb, p;
   try {
     fb = await firebaseLib(); p = new fb.auth.GoogleAuthProvider(); p.setCustomParameters({ prompt: 'select_account' });
@@ -3202,6 +3286,7 @@ function paintGate() {
   const status = $('gate-google-status');
   if (!status) return;
   if (hasCred && googleUser?.email) status.textContent = t('menu.signedIn', { name: googleUser.name || '', email: googleUser.email });
+  else if (appSignInPending) status.textContent = t('gate.appWait');
   else {
     const probe = googleProbe();
     status.textContent = t(probe === 'ready' ? 'gate.googleReady' : probe === 'wait' ? 'gate.googleWait' : 'gate.googleOff');
@@ -3214,6 +3299,7 @@ function refreshGoogleButton() {
   else { if (!googleCredential && !inApp) renderFirebaseButton(); paintGate(); } // 0.16.62 the button is always there: pressing it retries the settings and says what is missing
 }
 function clearGoogleSession() {
+  stopSignInPoll();
   googleCredential = null;
   googleUser = null;
   googleReadyFor = null;
@@ -3479,10 +3565,24 @@ $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('play').
 let lastFrame = performance.now(), lastSend = 0, wasParachuting=false;
 // 0.16.23: live in-match minimap (top-right HUD), redrawn at ~12 Hz from the active map's bounds.
 let mmCars=[],mmLast=0,mmHidden=store.get('minimapHidden',false);const mmLand=mmLandmarks(MAP);
-const mmWrap=document.createElement('div');mmWrap.id='minimap';mmWrap.hidden=true;const mmCv=document.createElement('canvas');const mmBtn=document.createElement('button');mmBtn.id='minimap-toggle';mmBtn.type='button';mmBtn.textContent='🗺';mmBtn.hidden=true;
+const mmWrap=document.createElement('div');mmWrap.id='minimap';mmWrap.hidden=true;const mmCv=document.createElement('canvas');const mmBtn=document.createElement('button');mmBtn.id='minimap-toggle';mmBtn.type='button';mmBtn.textContent='🗺';mmBtn.hidden=true;mmBtn.setAttribute('aria-label','Minimap');
 mmBtn.onclick=e=>{e.stopPropagation();mmHidden=!mmHidden;store.set('minimapHidden',mmHidden);mmLast=0;};mmWrap.append(mmCv);document.body.append(mmWrap,mmBtn);
-function minimapTick(now){if(now-mmLast<1000/MINIMAP_HZ)return;mmLast=now;const inMatch=!!me.id&&document.body.classList.contains('game-active')||(!!me.id&&isTouch&&!gamePaused);
- const vis=minimapVisible({inMatch,paused:gamePaused,alive:me.alive,parachuting:me.parachuting,hidden:mmHidden});mmBtn.hidden=!inMatch||gamePaused;mmWrap.hidden=!vis;mmBtn.classList.toggle('off',mmHidden);if(!vis)return;
+function hudShellOpen(){
+  const startEl=$('start'), mapSheet=document.getElementById('map-picker');
+  return document.body.classList.contains('is-gated')||document.body.classList.contains('drop-open')
+    ||!!($('menu')&&!$('menu').classList.contains('hidden'))
+    ||!!(startEl&&!startEl.hidden)
+    ||!!($('lobby')&&!$('lobby').classList.contains('hidden'))
+    ||!!($('end')&&!$('end').classList.contains('hidden'))
+    ||!!document.getElementById('drop-picker')
+    ||!!(mapSheet&&!mapSheet.hidden);
+}
+function minimapTick(now){if(now-mmLast<1000/MINIMAP_HZ)return;mmLast=now;
+ const shell=hudShellOpen();
+ const playing=!!me.id&&matchInfo.state==='playing'&&!shell;
+ const showToggle=minimapToggleOn({inMatch:playing,paused:gamePaused,gated:document.body.classList.contains('is-gated'),menu:!!($('menu')&&!$('menu').classList.contains('hidden')),start:!!($('start')&&!$('start').hidden),lobby:!!($('lobby')&&!$('lobby').classList.contains('hidden')),end:!!($('end')&&!$('end').classList.contains('hidden')),overlay:shell});
+ mmBtn.hidden=!showToggle;document.body.classList.toggle('hud-live',showToggle);
+ const vis=minimapVisible({inMatch:showToggle,paused:false,alive:me.alive,parachuting:me.parachuting,hidden:mmHidden});mmWrap.hidden=!vis;mmBtn.classList.toggle('off',mmHidden);if(!vis)return;
  const S=Math.round(mmWrap.clientWidth||140),dpr=Math.min(2,devicePixelRatio||1);if(mmCv.width!==S*dpr){mmCv.width=mmCv.height=S*dpr;}const ctx=mmCv.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);
  const enemies=[],MMC=['#ff3b4a','#3ddc6a','#ffd23d','#c86bff','#ff8c2e','#2ee6e6','#ff5fc8','#a0ff4d'];let hi=0;for(const r of remotes.values())if(r.cur&&r.alive!==false&&r.group?.visible!==false)enemies.push({p:r.cur.p,color:r.bot?'#ff3b4a':MMC[(hi++)%MMC.length]});/* 0.16.42: each real player a distinct colour (you = blue), bots red; stays visible in cars */
  const data=minimapMarkers({map:MAP,me,enemies,cars:mmCars,events:evVis.markers()});drawMinimap(ctx,S,MAP,data,{landmarks:mmLand});drawPings(ctx,S,data.bounds);mmWrap.dataset.bounds=data.bounds;mmWrap.dataset.markers=data.markers.map(m=>m.type).join(',');}
@@ -3520,12 +3620,16 @@ function frame(now) {
   // Glitch keeps the body on screen: the mesh is not hidden for the duration of the slide.
   if(dropAvatar){dropAvatar.group.visible=!!(me.alive&&(me.parachuting||tppOn)&&!vehicleVisuals.drivenBy(me.id));if(dropAvatar.char)dropAvatar.char.sliding=sliding;}
   if(me.vehicle&&me.netP){const k=1-Math.exp(-22*dt),mc=vehicleVisuals.carOf(me.id),ex=mc?vehicleVisuals.extrap(mc):[0,0];me.p[0]+=(me.netP[0]+ex[0]-me.p[0])*k;me.p[1]+=(me.netP[1]-me.p[1])*k;me.p[2]+=(me.netP[2]+ex[1]-me.p[2])*k;me.yaw=lerpAngle(me.yaw,me.netYaw,k);}
-  if(isTouch)document.body.classList.toggle('in-car',!!me.vehicle);
+  const vHud=vehicleHudButtons({alive:!!me.alive,paused:!!gamePaused,inVehicle:!!me.vehicle,nearDrive:!!driveCar(),nearRide:!!rideCar()});
+  document.body.classList.toggle('in-car',vHud.dimFoot);
   engineTick(dt);animateKnives(dt);vehicleVisuals.animate(dt, camera.position);worldLoot.animate(dt,camera.position);chestVisuals.animate(dt);
   {const vp=vehiclePrompts({alive:me.alive,paused:gamePaused,inVehicle:!!me.vehicle,nearCar:me.alive&&!me.vehicle&&!!vehicleVisuals.nearby(me.p,me.id),touch:isTouch});
-  if(!me.alive||gamePaused){lootButton.hidden=true;enterBtn.hidden=true;carDriveBtn.hidden=true;carRideBtn.hidden=true;}else{const c=chestVisuals.nearest(me.p),car=vp.enter;const drop=worldLoot.nearest(me.p);const anyCar=!car&&!me.vehicle&&vehicleVisuals.nearby(me.p);const win=!c&&!car&&!me.vehicle&&!anyCar&&!drop&&me.onGround!==false&&!me.parachuting&&vaultNear(now);
-  const carTxt='';{const dc=driveCar(),rc=rideCar(),inCar=!!me.vehicle;carDriveBtn.hidden=!(inCar||dc);if(!carDriveBtn.hidden)paintCarBtn(carDriveBtn,'E',inCar?'exit':'enter',t(inCar?'car.p.exit':'car.p.drive'));carRideBtn.hidden=!rc;if(rc)paintCarBtn(carRideBtn,'G','ride',t('car.p.ride'));}lootButton.textContent=carTxt||(drop?t('loot.pickup',{item:lootName(drop)}):c?t(c.rare?'loot.rare':'loot.open'):anyCar?t('car.notOwned'):win?t('win.vault'):'');lootButton.hidden=!lootButton.textContent||(vp.button&&!!carTxt);carBtn.hidden=!!me.vehicle||MAP.id!=='city'||!!MAP.noVehicles; /* cars only in the big city map */
-  enterBtn.hidden=true;const el=me.vehicle?t('car.exitBtn'):t('car.enterBtn');if(enterBtn.dataset.l!==el){enterBtn.dataset.l=el;enterBtn.innerHTML='<img src="icons/actions/car.svg" alt=""><span>'+el+'</span>';}}}
+  if(!me.alive||gamePaused){lootButton.hidden=true;enterBtn.hidden=true;carDriveBtn.hidden=true;carRideBtn.hidden=true;carDriveBtn.classList.remove('is-enter','is-exit');}else{const c=chestVisuals.nearest(me.p),car=vp.enter;const drop=worldLoot.nearest(me.p);const anyCar=!car&&!me.vehicle&&vehicleVisuals.nearby(me.p);const win=!c&&!car&&!me.vehicle&&!anyCar&&!drop&&me.onGround!==false&&!me.parachuting&&vaultNear(now);
+  enterBtn.hidden=true;
+  carDriveBtn.hidden=!(vHud.enter||vHud.exit);carDriveBtn.classList.toggle('is-enter',vHud.enter);carDriveBtn.classList.toggle('is-exit',vHud.exit);
+  if(!carDriveBtn.hidden)paintCarBtn(carDriveBtn,'E',vHud.exit?'exit':'enter',t(vHud.exit?'car.p.exit':'car.p.drive'));
+  carRideBtn.hidden=!vHud.ride;if(vHud.ride)paintCarBtn(carRideBtn,'G','ride',t('car.p.ride'));
+  const carTxt='';lootButton.textContent=carTxt||(drop?t('loot.pickup',{item:lootName(drop)}):c?t(c.rare?'loot.rare':'loot.open'):anyCar?t('car.notOwned'):win?t('win.vault'):'');lootButton.hidden=!lootButton.textContent||(vp.button&&!!carTxt);carBtn.hidden=!!me.vehicle||MAP.id!=='city'||!!MAP.noVehicles; /* cars only in the big city map */}}
 
   if (me.alive && !gamePaused && matchInfo.state === 'playing') {
     let f = 0, s = 0;
