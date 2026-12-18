@@ -144,18 +144,24 @@ const painters = {
     x.fillStyle = '#c9ced6';
     for (let i = 12; i < TEX; i += 40) { x.beginPath(); x.arc(i, 5, 2.5, 0, 7); x.fill(); x.beginPath(); x.arc(i, TEX - 5, 2.5, 0, 7); x.fill(); }
   },
-  // Military fabric for characters, tinted by the player's colour afterwards
+  // Ripstop nylon for the procedural operator. 256 px, shared, no extra texture uploads per player.
   fabric(x, rand) {
-    x.fillStyle = '#8c8c8c'; x.fillRect(0, 0, TEX, TEX);
-    for (let i = 0; i < 40; i++) {
-      x.fillStyle = ['#6e6e6e', '#a4a4a4', '#7b7b7b', '#5c5c5c'][i % 4];
-      x.beginPath();
-      const cx = rand() * TEX, cy = rand() * TEX;
-      x.moveTo(cx, cy);
-      for (let k = 0; k < 6; k++) x.lineTo(cx + (rand() - 0.5) * 70, cy + (rand() - 0.5) * 70);
-      x.fill();
+    x.fillStyle = '#5c6158'; x.fillRect(0, 0, TEX, TEX);
+    x.strokeStyle = 'rgba(255,255,255,0.045)';
+    x.lineWidth = 1;
+    for (let i = 0; i < TEX; i += 8) {
+      x.beginPath(); x.moveTo(i, 0); x.lineTo(i, TEX); x.stroke();
+      x.beginPath(); x.moveTo(0, i); x.lineTo(TEX, i); x.stroke();
     }
-    for (let y = 0; y < TEX; y += 3) { x.fillStyle = 'rgba(0,0,0,0.05)'; x.fillRect(0, y, TEX, 1); }
+    x.strokeStyle = 'rgba(0,0,0,0.16)';
+    for (let i = 4; i < TEX; i += 32) {
+      x.beginPath(); x.moveTo(i, 0); x.lineTo(i, TEX); x.stroke();
+      x.beginPath(); x.moveTo(0, i); x.lineTo(TEX, i); x.stroke();
+    }
+    for (let i = 0; i < 1800; i++) {
+      x.fillStyle = rand() > 0.5 ? 'rgba(0,0,0,0.07)' : 'rgba(255,255,255,0.04)';
+      x.fillRect(rand() * TEX, rand() * TEX, 1, 1 + rand() * 2);
+    }
   },
 };
 
@@ -419,8 +425,15 @@ export function setupLighting(scene, renderer, { shadows, mode = 'day', map = 'c
 }
 
 // ---------- characters ----------
-const skinTones = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
-const hairColors = [0x2b1b10, 0x4a2e1a, 0x0f0f10, 0x7a4a22, 0xb08850];
+// Adult skin tones (less saturated than the old peach set) and natural hair. Shared across fallback operators.
+const skinTones = [0xc99574, 0xb5815c, 0x8d5a3c, 0x5c3a28, 0xd7b09a];
+const hairColors = [0x1a120e, 0x3a2416, 0x0e0e10, 0x6a4324, 0x8d7048];
+const HELMET_COLORS = [0x6a5c48, 0x3e4634, 0x1c1e20]; // coyote, ranger, black — never the team neon
+
+const charGeo = new Map();
+const charMat = new Map();
+const cg = (key, make) => { let g = charGeo.get(key); if (!g) charGeo.set(key, (g = make())); return g; };
+const cm = (key, make) => { let m = charMat.get(key); if (!m) charMat.set(key, (m = make())); return m; };
 
 function mesh(geo, mat, parent, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, mat);
@@ -430,99 +443,97 @@ function mesh(geo, mat, parent, x = 0, y = 0, z = 0) {
   return m;
 }
 
-// A rounded limb segment (capsule) stretched between two points in the parent's space
+// A rounded limb segment (capsule) stretched between two points in the parent's space.
+// Geometries are shared: a full lobby of fallback bodies does not allocate a new capsule per limb.
 function limb(parent, mat, from, to, radius) {
   const a = new THREE.Vector3(...from), b = new THREE.Vector3(...to);
   const len = a.distanceTo(b);
-  const m = mesh(new THREE.CapsuleGeometry(radius, Math.max(0.01, len - radius * 2 + radius), 6, 12), mat, parent);
+  const cyl = Math.max(0.01, len - radius);
+  const geo = cg(`cap:${radius}:${cyl.toFixed(3)}`, () => new THREE.CapsuleGeometry(radius, cyl, 4, 8));
+  const m = mesh(geo, mat, parent);
   m.position.copy(a).add(b).multiplyScalar(0.5);
   m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   return m;
 }
 
-// Human soldier sized to the server hitboxes (body up to 1.4 m, head 1.4–1.85 m), facing -Z.
-// Returns the pivots that the walk cycle and aiming move.
+// Fallback operator used until a Rocketbox model is ready. Adult proportions (head ~22 cm, not a ball),
+// muted tactical kit, and the team colour only on a shoulder tab — sized to the server hitboxes
+// (body up to 1.4 m, head 1.4–1.85 m), facing -Z. Returns the pivots the walk cycle and aiming move.
 export function buildCharacter(color, seed) {
   const root = new THREE.Group();
-  const team = new THREE.Color(color);
-  const pants = new THREE.MeshStandardMaterial({ color: 0x4b5240, map: texture('fabric'), roughness: 0.9 });
-  const shirt = new THREE.MeshStandardMaterial({ color: team.clone().lerp(new THREE.Color(0x555555), 0.45), map: texture('fabric', 2), roughness: 0.85 });
-  const vest = new THREE.MeshStandardMaterial({ color: team, roughness: 0.55, metalness: 0.05 });
-  const gear = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.75 });
-  const skin = new THREE.MeshStandardMaterial({ color: skinTones[seed % skinTones.length], roughness: 0.55 });
-  const hair = new THREE.MeshStandardMaterial({ color: hairColors[(seed * 3) % hairColors.length], roughness: 0.9 });
-  const eye = new THREE.MeshStandardMaterial({ color: 0x15100c, roughness: 0.2 });
-  const glow = new THREE.MeshBasicMaterial({ color });
+  const tone = seed % skinTones.length;
+  const pants = cm('pants', () => new THREE.MeshStandardMaterial({ color: 0x3c4438, map: texture('fabric'), roughness: 0.92, metalness: 0.02 }));
+  const shirt = cm('shirt', () => new THREE.MeshStandardMaterial({ color: 0x5a6450, map: texture('fabric', 2), roughness: 0.88, metalness: 0.02 }));
+  const vest = cm('vest', () => new THREE.MeshStandardMaterial({ color: 0x4a5540, roughness: 0.86, metalness: 0.04 }));
+  const gear = cm('gear', () => new THREE.MeshStandardMaterial({ color: 0x2a2e2c, roughness: 0.62, metalness: 0.08 }));
+  const bootMat = cm('boot', () => new THREE.MeshStandardMaterial({ color: 0x5a4a38, roughness: 0.74, metalness: 0.06 }));
+  const skin = cm('skin' + tone, () => new THREE.MeshStandardMaterial({ color: skinTones[tone], roughness: 0.62, metalness: 0 }));
+  const hair = cm('hair' + ((seed * 3) % hairColors.length), () => new THREE.MeshStandardMaterial({ color: hairColors[(seed * 3) % hairColors.length], roughness: 0.55, metalness: 0.04 }));
+  const helmetMat = cm('helm' + (seed % 3), () => new THREE.MeshStandardMaterial({ color: HELMET_COLORS[seed % 3], roughness: 0.5, metalness: 0.08 }));
+  const visorMat = cm('visor', () => new THREE.MeshStandardMaterial({ color: 0x141618, roughness: 0.12, metalness: 0.45, envMapIntensity: 0.8 }));
+  const tab = cm('tab' + (color >>> 0), () => new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.18, roughness: 0.5, metalness: 0.05 }));
 
-  // Legs: hip -> knee -> ankle, with boots
+  // Legs: hip -> knee -> ankle, boots. Radii are adult, not the old chunky toy limbs.
   const legs = [];
   for (const side of [-1, 1]) {
     const hip = new THREE.Group();
-    hip.position.set(side * 0.11, 0.9, 0);
-    limb(hip, pants, [0, 0, 0], [0, -0.44, -0.01], 0.085);
-    const knee = new THREE.Group(); knee.position.set(0, -0.44, -0.01); hip.add(knee);
-    limb(knee, pants, [0, 0, 0], [0, -0.38, 0.02], 0.07);
-    const boot = mesh(new THREE.CapsuleGeometry(0.06, 0.12, 4, 10), gear, knee, 0, -0.42, -0.04);
+    hip.position.set(side * 0.1, 0.9, 0);
+    limb(hip, pants, [0, 0, 0], [0, -0.42, -0.01], 0.072);
+    const knee = new THREE.Group(); knee.position.set(0, -0.42, -0.01); hip.add(knee);
+    limb(knee, pants, [0, 0, 0], [0, -0.4, 0.02], 0.055);
+    const boot = mesh(cg('boot', () => new THREE.CapsuleGeometry(0.055, 0.14, 3, 8)), bootMat, knee, 0, -0.42, -0.06);
     boot.rotation.x = Math.PI / 2;
-    boot.scale.set(1.1, 1, 0.8);
+    boot.scale.set(1.05, 1.15, 0.72);
     root.add(hip);
     legs.push({ hip, knee });
   }
 
-  // Torso: pelvis, chest, vest with team stripe, small backpack
+  // Torso: narrower chest, plate-carrier front, flat admin pouch. Team id is a shoulder tab, not a neon ring.
   const torso = new THREE.Group(); torso.position.y = 0.9; root.add(torso);
-  const pelvis = mesh(new THREE.SphereGeometry(0.16, 16, 12), pants, torso, 0, 0.02, 0);
-  pelvis.scale.set(1.25, 0.7, 0.85);
-  mesh(new THREE.TorusGeometry(0.17, 0.025, 6, 20), gear, torso, 0, 0.08, 0).rotation.x = Math.PI / 2; // belt
-  const chest = mesh(new THREE.CapsuleGeometry(0.17, 0.22, 6, 16), shirt, torso, 0, 0.3, 0);
-  chest.scale.set(1.3, 1, 0.78);
-  const vestMesh = mesh(new THREE.CapsuleGeometry(0.175, 0.16, 6, 16), vest, torso, 0, 0.32, 0);
-  vestMesh.scale.set(1.32, 1, 0.86);
-  mesh(new THREE.TorusGeometry(0.205, 0.012, 6, 24), glow, torso, 0, 0.42, 0).rotation.x = Math.PI / 2;
-  mesh(new THREE.BoxGeometry(0.1, 0.09, 0.05), gear, torso, -0.1, 0.25, -0.15);
-  mesh(new THREE.BoxGeometry(0.1, 0.09, 0.05), gear, torso, 0.1, 0.25, -0.15);
-  const pack = mesh(new THREE.CapsuleGeometry(0.11, 0.12, 4, 10), gear, torso, 0, 0.32, 0.17);
-  pack.scale.set(1.3, 1, 0.7);
-  // shoulders
-  for (const side of [-1, 1]) mesh(new THREE.SphereGeometry(0.085, 12, 10), shirt, torso, side * 0.24, 0.45, 0);
+  const pelvis = mesh(cg('pelvis', () => new THREE.SphereGeometry(0.14, 12, 10)), pants, torso, 0, 0.02, 0);
+  pelvis.scale.set(1.15, 0.62, 0.78);
+  const belt = mesh(cg('belt', () => new THREE.TorusGeometry(0.155, 0.016, 5, 16)), gear, torso, 0, 0.07, 0);
+  belt.rotation.x = Math.PI / 2;
+  const chest = mesh(cg('chest', () => new THREE.CapsuleGeometry(0.15, 0.24, 4, 10)), shirt, torso, 0, 0.3, 0);
+  chest.scale.set(1.18, 1, 0.7);
+  const vestMesh = mesh(cg('vestgeo', () => new THREE.CapsuleGeometry(0.152, 0.16, 4, 10)), vest, torso, 0, 0.32, -0.02);
+  vestMesh.scale.set(1.16, 0.95, 0.55);
+  for (const x of [-0.07, 0, 0.07]) {
+    mesh(cg('pouch', () => new THREE.BoxGeometry(0.055, 0.08, 0.035)), gear, torso, x, 0.22, -0.145);
+  }
+  const tabMesh = mesh(cg('tab', () => new THREE.BoxGeometry(0.05, 0.07, 0.012)), tab, torso, -0.16, 0.42, -0.06);
+  tabMesh.rotation.z = 0.15;
+  const pack = mesh(cg('pack', () => new THREE.BoxGeometry(0.2, 0.26, 0.07)), gear, torso, 0, 0.32, 0.16);
+  for (const side of [-1, 1]) mesh(cg('delt', () => new THREE.SphereGeometry(0.07, 8, 6)), shirt, torso, side * 0.22, 0.46, 0);
 
-  // Head with face and hair, on a neck pivot so it can look up and down
+  // Head under a modern helmet and eye protection, on a neck pivot so it can look up and down.
   const neck = new THREE.Group(); neck.position.y = 1.4; root.add(neck);
-  limb(neck, skin, [0, -0.04, 0], [0, 0.08, 0], 0.055);
-  const head = mesh(new THREE.SphereGeometry(0.13, 20, 16), skin, neck, 0, 0.22, 0);
-  head.scale.set(0.92, 1.12, 1.0);
-  const jaw = mesh(new THREE.SphereGeometry(0.1, 16, 12), skin, neck, 0, 0.15, -0.025);
-  jaw.scale.set(0.95, 0.8, 1);
-  for (const side of [-1, 1]) {
-    mesh(new THREE.SphereGeometry(0.017, 8, 6), eye, neck, side * 0.045, 0.24, -0.118);       // eyes
-    const brow = mesh(new THREE.BoxGeometry(0.05, 0.012, 0.015), hair, neck, side * 0.045, 0.268, -0.118);
-    brow.rotation.z = side * -0.12;
-    const ear = mesh(new THREE.SphereGeometry(0.03, 8, 8), skin, neck, side * 0.12, 0.22, 0);   // ears
-    ear.scale.set(0.5, 1, 0.8);
-  }
-  const nose = mesh(new THREE.ConeGeometry(0.022, 0.05, 8), skin, neck, 0, 0.21, -0.135);
-  nose.rotation.x = -Math.PI / 2.4;
-  mesh(new THREE.BoxGeometry(0.05, 0.01, 0.01), eye, neck, 0, 0.165, -0.115);                    // mouth
-  // Cap or helmet in the team colour so players are recognisable at range
-  const capOn = seed % 2 === 0;
-  const top = mesh(new THREE.SphereGeometry(0.138, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), capOn ? vest : hair, neck, 0, 0.245, 0.005);
-  top.scale.set(0.98, 0.95, 1.05);
-  if (capOn) {
-    const brim = mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.012, 16, 1, false, Math.PI * 0.5, Math.PI), vest, neck, 0, 0.25, -0.07);
-    brim.scale.set(1, 1, 1.3);
-  } else {
-    mesh(new THREE.SphereGeometry(0.13, 14, 10), hair, neck, 0, 0.22, 0.03).scale.set(0.95, 1.05, 0.95); // hair at the back
-  }
+  limb(neck, skin, [0, -0.02, 0], [0, 0.07, 0], 0.048);
+  const head = mesh(cg('head', () => new THREE.SphereGeometry(0.108, 16, 12)), skin, neck, 0, 0.2, 0);
+  head.scale.set(0.94, 1.08, 0.98);
+  const jaw = mesh(cg('jaw', () => new THREE.SphereGeometry(0.078, 12, 8)), skin, neck, 0, 0.145, -0.012);
+  jaw.scale.set(0.9, 0.72, 0.92);
+  const shell = mesh(cg('hshell', () => new THREE.SphereGeometry(0.122, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.56)), helmetMat, neck, 0, 0.22, 0.006);
+  shell.scale.set(1.02, 0.92, 1.08);
+  const rim = mesh(cg('hrim', () => new THREE.TorusGeometry(0.112, 0.01, 4, 18)), gear, neck, 0, 0.2, 0.01);
+  rim.rotation.x = Math.PI / 2;
+  rim.scale.set(1, 1.06, 1);
+  const visor = mesh(cg('visor', () => new THREE.SphereGeometry(0.086, 12, 8)), visorMat, neck, 0, 0.2, -0.055);
+  visor.scale.set(1.2, 0.32, 0.42);
+  for (const side of [-1, 1]) mesh(cg('strap', () => new THREE.BoxGeometry(0.012, 0.07, 0.016)), gear, neck, side * 0.1, 0.15, -0.02);
+  // A little hair at the nape so a bare neck does not read as a mannequin.
+  mesh(cg('nape', () => new THREE.SphereGeometry(0.07, 8, 6)), hair, neck, 0, 0.2, 0.06).scale.set(0.9, 0.7, 0.55);
 
-  // Arms posed on the weapon: right hand on the grip, left hand on the fore-grip
+  // Arms in sleeves, gloved hands on the weapon. Same grip points as before so guns still meet the hands.
   const aim = new THREE.Group(); aim.position.y = 1.32; root.add(aim);
   const gunMount = new THREE.Group(); gunMount.position.set(0.09, -0.13, -0.36); aim.add(gunMount);
-  const R = { sh: [0.24, 0.02, 0], el: [0.27, -0.24, -0.12], hand: [0.09, -0.17, -0.33] };
-  const L = { sh: [-0.24, 0.02, 0], el: [-0.17, -0.2, -0.32], hand: [0.07, -0.1, -0.62] };
+  const R = { sh: [0.22, 0.02, 0], el: [0.24, -0.22, -0.12], hand: [0.09, -0.17, -0.33] };
+  const L = { sh: [-0.22, 0.02, 0], el: [-0.15, -0.18, -0.32], hand: [0.07, -0.1, -0.62] };
   for (const arm of [R, L]) {
-    limb(aim, shirt, arm.sh, arm.el, 0.06);
-    limb(aim, skin, arm.el, arm.hand, 0.048);
-    mesh(new THREE.SphereGeometry(0.05, 10, 8), gear, aim, ...arm.hand).scale.set(1, 0.9, 1.2); // glove
+    limb(aim, shirt, arm.sh, arm.el, 0.05);
+    limb(aim, shirt, arm.el, arm.hand, 0.042);
+    const glove = mesh(cg('glove', () => new THREE.SphereGeometry(0.046, 8, 6)), gear, aim, ...arm.hand);
+    glove.scale.set(1, 0.82, 1.15);
   }
 
   return { root, legs, torso, neck, aim, gunMount };
@@ -755,6 +766,60 @@ function solveArm(arm, fore, hand, target, pole) {
   aimBone(fore, hand, a.clone().add(dir.multiplyScalar(d)));
 }
 
+// One shared shader for every character: a faint cool rim so figures separate from the street.
+// Hair cards are skipped — a fresnel on alpha-tested quads halos every strand.
+const CHAR_RIM_KEY = 'dh-char-rim-v1';
+function applyCharacterRim(mat) {
+  if (mat.userData.dhRim) return;
+  mat.userData.dhRim = 1;
+  mat.customProgramCacheKey = () => CHAR_RIM_KEY;
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `#include <opaque_fragment>
+       float dhRim = pow(1.0 - saturate(dot(normalize(normal), normalize(vViewPosition))), 3.0);
+       gl_FragColor.rgb += dhRim * vec3(0.04, 0.045, 0.052);`
+    );
+  };
+}
+function characterSurface(name) {
+  const n = (name || '').toLowerCase();
+  if (/head|face|skin|eye|teeth|mouth/.test(n)) return 'skin';
+  if (/opacity|hair|lash|brow|eyelash/.test(n)) return 'hair';
+  if (/helmet|hat|cap/.test(n)) return 'helmet';
+  if (/knife|blade|buckle/.test(n)) return 'metal';
+  if (/equip|vest|gear|pouch|bag|glove|boot|shoe/.test(n)) return 'gear';
+  return 'cloth';
+}
+// Rocketbox materials ship at roughness 0.8 / metalness 0 on skin, cloth, helmet and steel alike,
+// and the old pass lerped the face toward the neon team colour. Classify and respond per surface.
+// Team hue stays on cloth and nylon only, desaturated, so a squad still reads without a toy wash.
+function finishCharacterMaterial(mat, team, outfit, tint) {
+  const kind = characterSurface(mat.name);
+  const surf = {
+    skin: { roughness: 0.58, metalness: 0, env: 0.45 },
+    hair: { roughness: 0.6, metalness: 0.03, env: 0.38 },
+    helmet: { roughness: 0.62, metalness: 0.06, env: 0.55 },
+    gear: { roughness: 0.84, metalness: 0.05, env: 0.32 },
+    metal: { roughness: 0.4, metalness: 0.55, env: 0.85 },
+    cloth: { roughness: 0.76, metalness: 0.02, env: 0.3 },
+  }[kind];
+  mat.roughness = surf.roughness;
+  mat.metalness = surf.metalness;
+  mat.envMapIntensity = surf.env;
+  const paintable = kind === 'cloth' || kind === 'gear' || kind === 'helmet';
+  if (paintable && tint != null) mat.color.multiply(new THREE.Color(tint).lerp(new THREE.Color(0xffffff), 0.35));
+  if (paintable && outfit) mat.color.multiply(new THREE.Color(outfit.tint).lerp(new THREE.Color(0xffffff), 0.25));
+  if (kind === 'cloth' || kind === 'gear') {
+    const wash = team.clone();
+    const hsl = { h: 0, s: 0, l: 0 };
+    wash.getHSL(hsl);
+    wash.setHSL(hsl.h, Math.min(hsl.s, 0.32), Math.min(0.36, Math.max(0.2, hsl.l * 0.55)));
+    mat.color.lerp(wash, 0.08);
+  }
+  if (kind !== 'hair') applyCharacterRim(mat);
+}
+
 export function buildSoldier(color, seed, characterId, cosmetics = {}) {
   const outfit = itemById(cosmetics.outfit);
   const def = loadedDef(characterId);
@@ -770,10 +835,7 @@ export function buildSoldier(color, seed, characterId, cosmetics = {}) {
       o.castShadow = true;
       o.frustumCulled = false;
       o.material = o.material.clone();
-      if (def.tint != null) o.material.color.multiply(new THREE.Color(def.tint).lerp(new THREE.Color(0xffffff), 0.35));
-      // Outfit skin recolours clothing and gear, never the face
-      if (outfit && !/head/i.test(o.material.name)) o.material.color.multiply(new THREE.Color(outfit.tint).lerp(new THREE.Color(0xffffff), 0.25));
-      o.material.color.lerp(team, 0.12); // light team tint on the uniform
+      finishCharacterMaterial(o.material, team, outfit, def.tint);
     }
   });
   // Posture group between root and model: tilted forward to lie prone (see updatePosture)

@@ -306,12 +306,13 @@ for (const k of WEAPON_ORDER) { viewGuns[k] = gunModel(k); viewGuns[k].visible =
 // 0.16.57 first person with empty hands: two fists in a boxing guard at the bottom of the screen (gloved, so they fit
 // every character); a punch drives one straight to the centre of the view and back, the third quick one hooks in.
 const vmFists = new THREE.Group(); vmFists.visible = false; vmRoot.add(vmFists);
-{ const glove = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.65 }), sleeve = new THREE.MeshStandardMaterial({ color: 0x4b5a3c, roughness: 0.9 }), knuckle = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: 0.5 });
+{ const glove = new THREE.MeshStandardMaterial({ color: 0x2a2e32, roughness: 0.72, metalness: 0.04 }), sleeve = new THREE.MeshStandardMaterial({ color: 0x3d4634, roughness: 0.9, metalness: 0.02 }), knuckle = new THREE.MeshStandardMaterial({ color: 0x1a1c1e, roughness: 0.55, metalness: 0.08 });
+  const fistGeo = new THREE.SphereGeometry(0.046, 10, 8), padGeo = new THREE.BoxGeometry(0.062, 0.016, 0.04), armGeo = new THREE.CapsuleGeometry(0.038, 0.2, 3, 7);
   for (const s of [-1, 1]) {
     const arm = new THREE.Group(); arm.userData.side = s;
-    const fist = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.075, 0.1), glove); arm.add(fist);
-    const k = new THREE.Mesh(new THREE.BoxGeometry(0.087, 0.03, 0.03), knuckle); k.position.set(0, 0.022, -0.04); arm.add(k);
-    const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.046, 0.34, 10), sleeve); fore.rotation.x = Math.PI / 2 - 0.35; fore.position.set(s * 0.02, -0.06, 0.17); arm.add(fore);
+    const fist = new THREE.Mesh(fistGeo, glove); fist.scale.set(1.12, 0.82, 1.28); arm.add(fist);
+    const k = new THREE.Mesh(padGeo, knuckle); k.position.set(0, 0.018, -0.028); arm.add(k);
+    const fore = new THREE.Mesh(armGeo, sleeve); fore.rotation.x = Math.PI / 2 - 0.35; fore.position.set(s * 0.02, -0.05, 0.16); arm.add(fore);
     vmFists.add(arm);
   } }
 function updateFpFists() {
