@@ -96,7 +96,7 @@ Google sign-in, once: in [Google Cloud Console](https://console.cloud.google.com
 
 ### What the game does
 
-Authoritative server (`shared/game.js` also runs in the browser for offline practice). Shared protocol: `drophavoc-city-2`.
+Authoritative server (`shared/game.js` also runs in the browser for offline practice). Shared protocol: `drophavoc-city-3`.
 
 - Free-for-all up to 15 players, first to 25 eliminations or 5 minutes. Duel (first to 10) and 2v2 (first to 15) use a lobby. Bots fill practice and public rooms.
 - Twelve fighters (`shared/characters.js`). Weapons in `shared/weapons.js`: assault rifle, M4, M16, SMG, shotgun, sniper, pistol, knife, RPG.
@@ -202,7 +202,7 @@ npm test
 
 ### מה המשחק עושה
 
-השרת מכריע (`shared/game.js` רץ גם בדפדפן לאימון בלי שרת). פרוטוקול משותף: `drophavoc-city-2`.
+השרת מכריע (`shared/game.js` רץ גם בדפדפן לאימון בלי שרת). פרוטוקול משותף: `drophavoc-city-3`.
 
 - כולם נגד כולם עד 15 שחקנים, ראשון ל־25 הריגות או 5 דקות. דו־קרב (ראשון ל־10) ו־2 נגד 2 (ראשון ל־15) מתחילים מלובי. בוטים ממלאים אימון וחדרים ציבוריים.
 - שתים־עשרה דמויות (`shared/characters.js`). נשקים ב־`shared/weapons.js`: רובה סער, M4, ‏M16, ‏SMG, שוטגאן, צלף, אקדח, סכין, RPG.

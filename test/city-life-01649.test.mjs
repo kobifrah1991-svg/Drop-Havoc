@@ -19,10 +19,12 @@ test('ramming a parked car shoves it a few metres; both cars take damage; you ke
   assert.ok(moved > 3 && moved < 20, `shoved ${moved}`);
   assert.ok(a.hp < 1000 && b.hp < 1000);
 });
-test('carports: posts carry the carport index; the client knocks the whole carport down', () => {
+test('carports: each post is indexed; losing one sags the roof, losing both drops it', () => {
   assert.equal(CITY.boxes.street.carports.length, 16);
   assert.equal(CITY.boxes.filter((b) => b.carport !== undefined && b.breakable).length, 32);
-  assert.match(src('public/client.js'), /else if \(b\.carport !== undefined\) knockCarport\(b\.carport, dx, dz\);/);
+  for (let i = 0; i < 16; i++) assert.deepEqual(CITY.boxes.filter((b) => b.carport === i).map((b) => b.post).sort(), [0, 1]);
+  assert.match(src('public/client.js'), /else if \(b\.carport !== undefined\) posed = knockCarport\(b\.carport, dx, dz, false, b\.post\);/);
+  assert.match(src('public/city-visuals.js'), /export function animateCarports/);
 });
 test('civilians never walk into a roundabout or onto the road, and they do use the zebra crossings', () => {
   let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
