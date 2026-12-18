@@ -11,8 +11,8 @@ const std = (color, roughness = 0.7, metalness = 0.05, extra = {}) => once(`m${c
 const box = (w, h, d) => once(`b${w}-${h}-${d}`, () => new THREE.BoxGeometry(w, h, d));
 const add = (g, geo, mat, x = 0, y = 0, z = 0, cast = true) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = cast; g.add(m); return m; };
 
-// Level colours (also used for loot rings and HUD): grey, olive, black
-export const GEAR_COLORS = { 1: 0x9aa3ad, 2: 0x6d7a46, 3: 0x2a2d31 };
+// Level colours: coyote composite, ranger nylon, black plate. Matte, not the old silver/toy olive.
+export const GEAR_COLORS = { 1: 0x6a5e4c, 2: 0x46503a, 3: 0x1c1e20 };
 export const LEVEL_RING = { 1: 0xd8dde3, 2: 0x5aa0ff, 3: 0xc070ff };
 
 // ---------- helmets ----------
@@ -23,16 +23,16 @@ export function buildHelmet(level) {
     geo.scale(1, level === 3 ? 0.92 : 0.88, 1.1);
     return geo;
   });
-  const shellMat = level === 1 ? std(0x8e979f, 0.35, 0.3) : level === 2 ? std(0x5f6b3c, 0.85) : std(0x232629, 0.55, 0.2);
+  const shellMat = level === 1 ? std(0x6a5e4c, 0.55, 0.08) : level === 2 ? std(0x46503a, 0.9, 0.03) : std(0x1a1c1e, 0.42, 0.14);
   add(g, shell, shellMat, 0, 0.035, 0.008);
   // Rim / brim
   const rim = once(`hrim${level}`, () => new THREE.TorusGeometry(level === 1 ? 0.138 : 0.148, 0.011, 6, 28));
-  const r = add(g, rim, std(level === 2 ? 0x4c5630 : 0x1a1c1f, 0.8), 0, 0.03, 0.008);
+  const r = add(g, rim, std(level === 2 ? 0x343c2c : 0x141618, 0.72, 0.08), 0, 0.03, 0.008);
   r.rotation.x = Math.PI / 2; r.scale.set(1, 1.1, 1);
   // Chin strap
   for (const s of [-1, 1]) add(g, box(0.012, 0.11, 0.02), std(0x1f1f1f, 0.9), s * 0.128, -0.03, 0.0);
   if (level === 2) { // cloth band and a small badge
-    const band = add(g, once('hband', () => new THREE.CylinderGeometry(0.152, 0.152, 0.03, 24, 1, true)), std(0x3f4628, 0.95), 0, 0.075, 0.008);
+    const band = add(g, once('hband', () => new THREE.CylinderGeometry(0.152, 0.152, 0.03, 24, 1, true)), std(0x343c2a, 0.95, 0.02), 0, 0.075, 0.008);
     band.scale.set(1, 1, 1.1);
   }
   if (level === 3) { // ear protection, side rails, night-vision mount
@@ -50,7 +50,7 @@ export function buildHelmet(level) {
 // ---------- plate carriers ----------
 export function buildVest(level) {
   const g = new THREE.Group();
-  const main = level === 1 ? std(0x2b3646, 0.9) : level === 2 ? std(0x5c6840, 0.9) : std(0x1d2023, 0.85);
+  const main = level === 1 ? std(0x323844, 0.9, 0.04) : level === 2 ? std(0x46503a, 0.9, 0.04) : std(0x1a1d20, 0.7, 0.12);
   const webbing = std(level === 2 ? 0x46502f : 0x111315, 0.95);
   const thick = level === 1 ? 0.035 : level === 2 ? 0.05 : 0.065;
   // Front and back panels (level 1: soft vest that wraps lower; 2-3: plates)
@@ -119,8 +119,8 @@ const _v = new THREE.Vector3();
 // skeleton, so they hug the body and move with every animation. (The block-built models stay for loot on the floor.)
 const VEST_BONES = /Spine$|Spine1$|Spine2$|Clavicle$/i;
 const SHELL = {
-  vest: { 1: { off: 0.016, color: 0x2b3646, rough: 0.9 }, 2: { off: 0.024, color: 0x5c6840, rough: 0.85 }, 3: { off: 0.032, color: 0x1d2023, rough: 0.6, metal: 0.15 } },
-  helmet: { 1: { off: 0.014, color: 0x8e979f, rough: 0.4, metal: 0.3 }, 2: { off: 0.02, color: 0x5f6b3c, rough: 0.85 }, 3: { off: 0.024, color: 0x232629, rough: 0.5, metal: 0.2 } },
+  vest: { 1: { off: 0.016, color: 0x323844, rough: 0.9, metal: 0.04 }, 2: { off: 0.024, color: 0x46503a, rough: 0.9, metal: 0.04 }, 3: { off: 0.032, color: 0x1a1d20, rough: 0.62, metal: 0.12 } },
+  helmet: { 1: { off: 0.014, color: 0x6a5e4c, rough: 0.55, metal: 0.08 }, 2: { off: 0.02, color: 0x46503a, rough: 0.9, metal: 0.03 }, 3: { off: 0.024, color: 0x1a1c1e, rough: 0.42, metal: 0.14 } },
 };
 const shellGeo = new WeakMap(); // source geometry -> { 'vest:0.024': geometry }
 function cutShell(mesh, part, off) {
