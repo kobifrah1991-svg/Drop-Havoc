@@ -47,6 +47,13 @@ export function vehiclePrompts({alive,paused,inVehicle,nearCar,touch}){
   if(nearCar)return {label:'car.enter',enter:true,exit:false,button:!!touch};
   return {label:null,enter:false,exit:false,button:false};
 }
+// Which vehicle buttons are on screen. Enter only beside a free car. Exit only while inside, never both.
+// dimFoot marks on-foot actions (fire, jump, slide) as irrelevant so the HUD can fade them.
+export function vehicleHudButtons({alive,paused,inVehicle,nearDrive,nearRide}={}){
+  if(!alive||paused)return {enter:false,exit:false,ride:false,dimFoot:false};
+  if(inVehicle)return {enter:false,exit:true,ride:false,dimFoot:true};
+  return {enter:!!nearDrive,exit:false,ride:!!nearRide,dimFoot:false};
+}
 // 0.16.22 drive tuning: snappier throttle, longer input grace (input is also re-sent on every change).
 // 0.16.25: vehicle HP / damage.
 export const SUMMON={cooldownMs:60000,afterCombatMs:10000};

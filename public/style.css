@@ -374,6 +374,8 @@ tr.me td { color: var(--yellow); font-weight: 700; }
 #xp-fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--cyan), var(--pink)); transition: width 1.5s ease-out; }
 #next-goal { color: var(--cyan); font-size: 14px; }
 #end-next { text-align: center; color: var(--muted); }
+#end-menu { display: block; width: 100%; min-height: 48px; margin-top: 16px; padding: 12px 16px; border: 0; border-radius: 12px; background: var(--yellow); color: #1a1202; font-weight: 800; font-size: 16px; touch-action: manipulation; }
+#end-menu:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; }
 
 /* ---------- touch ---------- */
 body:not(.touch) .touch-only { display: none; }
@@ -1392,4 +1394,116 @@ h1.dh-logo span { background: linear-gradient(180deg, #ffa03a 0%, #ff6a12 52%, #
 }
 @media (orientation: landscape) and (min-width: 600px) and (min-height: 600px) {
   body.touch #coach { bottom: calc(24px + env(safe-area-inset-bottom, 0px)); width: min(420px, calc(100vw - 520px)); min-width: 240px; }
+}
+
+/* Phone landscape (844×390): the home row stays on screen, and the drop picker fits with the map behind it locked. */
+@media (orientation: landscape) and (max-height: 430px) {
+  #start { padding: 6px 12px; overflow: hidden; }
+  #start .st-wrap { height: 100%; max-height: 100%; gap: 6px; min-height: 0; }
+  #start .st-top { flex-wrap: nowrap; }
+  #start .st-brand h1 { font-size: 18px; line-height: 1; }
+  #start .st-home { flex: 1 1 auto; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 6px; }
+  #start .st-name-row { flex-direction: row; align-items: center; gap: 8px; }
+  #start .st-name-row input { padding: 6px 10px; max-width: 240px; }
+  #start .st-cards { height: 100%; min-height: 0; }
+  #start .st-card { aspect-ratio: auto; height: 100%; min-height: 64px; }
+  #start .st-card-text { inset-inline: 12px; bottom: 8px; }
+  #start .st-card-text b { font-size: 16px; }
+  #start .st-card-text small { font-size: 12px; }
+  #start .st-more { margin-top: 0; flex-wrap: nowrap; }
+  #start .st-more .chip-btn { flex: 1 1 0; justify-content: center; padding: 8px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+}
+#drop-picker {
+  position: fixed; inset: 0; z-index: 80; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  padding: 8px; background: rgba(8,10,14,.94); color: #fff; font-family: Rubik, system-ui, sans-serif;
+  pointer-events: auto;
+}
+#drop-picker h2 { margin: 0; font-size: 18px; line-height: 1.15; font-weight: 900; }
+#drop-picker canvas { display: block; border: 2px solid #ffb34d; border-radius: 10px; touch-action: none; cursor: crosshair; max-width: calc(100vw - 24px); max-height: calc(100dvh - 120px); }
+#drop-picker .drop-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: min(560px, 100%); }
+#drop-picker .drop-actions button {
+  min-width: 48px; min-height: 48px; padding: 8px 16px; border-radius: 12px; cursor: pointer; color: #fff;
+  font: 800 15px Rubik, system-ui, sans-serif;
+  border: 2px solid rgba(98,217,236,.75);
+  background: radial-gradient(circle at 50% 32%, #2b3343 0%, #10141f 70%, #05070c 100%);
+}
+#drop-picker #drop-go { background: #ffb34d; color: #1a1202; border-color: transparent; }
+body.drop-open #map-picker,
+body.drop-open .map-card,
+body.drop-open #start,
+body.drop-open #menu { pointer-events: none !important; }
+body.drop-open #drop-picker,
+body.drop-open #drop-picker * { pointer-events: auto !important; }
+
+/* The map button exists only during a live match. Menus, the gate and modals never show it. */
+#minimap-toggle { display: none !important; }
+body.hud-live #minimap-toggle:not([hidden]) {
+  display: inline-flex !important;
+  width: 48px !important; height: 48px !important; min-width: 48px !important; min-height: 48px !important;
+}
+
+/* Mobile touch targets in the gate, start flow and drop picker. */
+body.touch #lang-start,
+body.touch .st-top .lang-pick,
+body.touch .st-back,
+body.touch .st-more .chip-btn,
+body.touch #scoreboard-toggle {
+  min-width: 48px; min-height: 48px;
+}
+body.touch #lang-start { min-height: 48px; padding: 8px 12px; }
+body.touch .st-back { padding: 8px 14px; }
+body.touch .st-more .chip-btn { min-height: 48px; }
+
+/* One HUD language: dark glass, cyan ring, round, icon in the middle. PNG buttons already carry that art. */
+#car-prompts .car-p,
+body.touch #touch .tbtn:not(.hud-png),
+body.hud-live #minimap-toggle:not([hidden]),
+body.touch #scoreboard-toggle {
+  border-radius: 50% !important;
+  border: 3px solid #3ec6ff !important;
+  background: radial-gradient(circle at 50% 36%, #3c465c 0%, #161c2b 56%, #07090f 100%) !important;
+  box-shadow: 0 0 0 2px rgba(0,0,0,.55), inset 0 2px 5px rgba(255,255,255,.16), 0 3px 8px rgba(0,0,0,.4) !important;
+  color: #fff !important;
+}
+#car-prompts .car-p { width: 56px; height: 56px; min-width: 48px; min-height: 48px; padding: 8px; }
+#car-prompts .car-p svg { width: 70%; height: 70%; }
+#car-prompts .car-p.ride { border-color: #69f0ae !important; }
+body.touch #touch .tbtn:not(.hud-png) { min-width: 48px; min-height: 48px; }
+body.touch #touch .hud-png { min-width: 48px; min-height: 48px; }
+body.touch #weapon-slots button { min-width: 48px; min-height: 48px; height: 48px; }
+
+/* Exit sits in the corner, faded, and only while driving. Enter stays a full prompt beside a free car. */
+body.in-car #car-prompts {
+  left: auto !important; right: calc(10px + env(safe-area-inset-right, 0px)) !important;
+  top: auto !important; bottom: calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+  transform: none !important; opacity: 0.55;
+}
+body.in-car #car-prompts .car-p.is-exit { width: 48px; height: 48px; }
+body.in-car #touch #t-fire,
+body.in-car #touch #t-jump,
+body.in-car #touch #t-glitch,
+body.in-car #touch #t-aim,
+body.in-car #touch #t-reload,
+body.in-car #touch #t-weapon,
+body.in-car #touch #t-car,
+body.in-car #t-grapple,
+body.in-car #weapon-slots,
+body.in-car #weapon-slots button {
+  opacity: 0.14 !important;
+  filter: grayscale(1) brightness(0.65);
+  pointer-events: none !important;
+}
+body.in-car #touch #t-glitch,
+body.in-car #touch #t-aim,
+body.in-car #touch #t-reload,
+body.in-car #touch #t-weapon,
+body.in-car #t-grapple { display: flex !important; }
+body.touch #t-grapple.empty { opacity: 0.22; }
+@media (orientation: landscape) and (max-height: 430px) {
+  body.touch #touch .tbtn,
+  body.touch #touch #t-fire,
+  body.touch #touch #t-jump,
+  #car-prompts .car-p { min-width: 48px; min-height: 48px; }
+  body.in-car #car-prompts { bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important; right: calc(8px + env(safe-area-inset-right, 0px)) !important; }
 }

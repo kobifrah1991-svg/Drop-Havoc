@@ -680,6 +680,14 @@ const S = {
   'account.deleteErr.config': { he: 'המחיקה לא זמינה כרגע, נסה מאוחר יותר', en: 'Deletion is not available right now. Try again later.', ru: 'Удаление сейчас недоступно. Попробуйте позже.', ar: 'الحذف غير متاح الآن. حاول لاحقًا.' },
   'account.deleteErr.network': { he: 'אין חיבור לשרת. בדקו את האינטרנט ונסו שוב.', en: 'No connection to the server. Check the internet and try again.', ru: 'Нет связи с сервером. Проверьте интернет и повторите.', ar: 'لا اتصال بالخادم. تحقق من الإنترنت وحاول مجددًا.' },
   'account.deleteErr.unknown': { he: 'המחיקה לא הצליחה. נסו שוב.', en: 'The account was not deleted. Try again.', ru: 'Аккаунт не удалён. Попробуйте ещё раз.', ar: 'لم يُحذف الحساب. حاول مجددًا.' },
+  'mic.title': { he: 'מיקרופון', en: 'Microphone', ru: 'Микрофон', ar: 'الميكروفون' },
+  'mic.body': { he: 'המיקרופון משמש רק לשיחת קול חיה עם שחקנים אחרים. הוא לא מוקלט ולא נשמר.', en: 'The microphone is used only for live voice chat with other players. It is not recorded and it is not stored.', ru: 'Микрофон используется только для живого голосового чата с другими игроками. Он не записывается и не сохраняется.', ar: 'يُستخدم الميكروفون فقط للدردشة الصوتية المباشرة مع اللاعبين الآخرين. لا يُسجَّل ولا يُحفَظ.' },
+  'mic.on': { he: 'הפעלה', en: 'Turn on', ru: 'Включить', ar: 'تشغيل' },
+  'report.harassment': { he: 'הטרדה', en: 'Harassment', ru: 'Травля', ar: 'مضايقة' },
+  'report.cheat': { he: 'רמאות', en: 'Cheating', ru: 'Читы', ar: 'غش' },
+  'report.hate': { he: 'שנאה', en: 'Hate', ru: 'Ненависть', ar: 'كراهية' },
+  'report.other': { he: 'אחר', en: 'Other', ru: 'Другое', ar: 'أخرى' },
+  'gate.appWait': { he: 'סיימו את הכניסה עם Google בדפדפן, ואז חזרו למשחק.', en: 'Finish Google sign-in in the browser, then return to the game.', ru: 'Завершите вход через Google в браузере и вернитесь в игру.', ar: 'أكمل تسجيل الدخول بـ Google في المتصفح، ثم ارجع إلى اللعبة.' },
 };
 
 let current = 'en', touch = false;
