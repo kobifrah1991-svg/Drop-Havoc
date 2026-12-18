@@ -43,7 +43,9 @@ import { GRAPPLE, grapplePull, grappleCharges } from './shared/grapple.js';
 import { createWeaponWheel } from './weapon-wheel.js';
 import { createGrass, animateNature, knockTree, GFX, gfxPreset } from './nature.js';
 import { animateStreet, walkSignal, knockStreet } from './street-visuals.js';
-import { knockDeco, knockCarport } from './city-visuals.js';
+import { knockDeco, knockCarport, animateCarports, hideCityBox, knockBush } from './city-visuals.js';
+import { createImpactFx } from './impact-fx.js';
+import { smashRecipe, smashSound, takeSound, ensureCanopySlab } from './shared/destruction.js';
 import { buildGunShop } from './gunshop-visuals.js';
 import { createEventsVisuals } from './events-visuals.js';
 import { GUN_ITEMS, gunItem, gunItemLabel, SHOP_REACH } from './shared/gunshop.js';
@@ -218,28 +220,61 @@ const grass = MAP.id === 'city' ? createGrass(scene, { radius: GQ.grass, spacing
 // A hit object tips over away from the car with debris and a crash, and stands back up after a minute.
 const breakables = MAP.boxes.filter((b) => b.breakable);
 const smashFx = createSmashFx(scene, { shadows });
+const impactFx = createImpactFx(scene);
 const _smashV = new THREE.Vector3();
 let smashCombo = 0, smashLast = 0;
 const knocked = [];
 // The window-vault prompt checks walls around you: 6 times a second is plenty (it was every frame)
 let vaultAt = 0, vaultVal = null;
 function vaultNear(now) { if (now - vaultAt > 160) { vaultAt = now; vaultVal = findVault(me.p, me.yaw, MAP.boxes, MAP.bounds); } return vaultVal; }
+function propGroup(b) {
+  if (b.deco) return 'd' + b.deco;
+  if (b.play !== undefined) return 'p' + b.play;
+  if (b.fountain !== undefined) return 'f' + b.fountain;
+  return null;
+}
 function tipProp(b, dx, dz, speed) {
   const cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
+  let posed = null;
   if (b.tree !== undefined) knockTree(b.tree, dx, dz);
   else if (b.bench !== undefined) knockStreet('bench', b.bench, dx, dz);
   else if (b.light !== undefined) knockStreet('light', b.light, dx, dz);
+  else if (b.lamp !== undefined) knockStreet('lamp', b.lamp, dx, dz);
+  else if (b.play !== undefined) knockStreet('play', b.play, dx, dz);
+  else if (b.fountain !== undefined) { knockStreet('fountain', b.fountain, dx, dz); hideCityBox(b); }
+  else if (b.bush !== undefined) knockBush(b.bush);
   else if (b.color === 0xbbb4a3) knockDeco(cx, cz, dx, dz);
-  else if (b.carport !== undefined) knockCarport(b.carport, dx, dz);
+  else if (b.carport !== undefined) posed = knockCarport(b.carport, dx, dz, false, b.post);
+  else hideCityBox(b);
   const at = [cx, Math.min(1.2, b.max[1]), cz];
-  const recipe = b.tree !== undefined ? 'tree' : b.bench !== undefined ? 'bench' : b.light !== undefined ? 'light' : b.color === 0x454e55 ? (b.max[1] > 4 ? 'lamp' : 'post') : b.color === 0xbbb4a3 ? 'stone' : 'play';
+  const recipe = smashRecipe(b) || 'play';
   smashFx.smash(recipe, at, [-dx * speed, -dz * speed], b.max[1] - b.min[1]);
   if (recipe === 'light' || recipe === 'lamp') sparks([cx, 3, cz], 0xffe9a0, 10);
-  puff(at, recipe === 'tree' ? 0x4f6b35 : recipe === 'stone' ? 0xd9e8f0 : 0xbdb6a6, 0.5);
+  if (recipe === 'barrier') { puff(at, 0xc8c2b4, 0.55); sparks(at, 0xffe0a0, 6); }
+  puff(at, recipe === 'tree' || recipe === 'bush' ? 0x4f6b35 : recipe === 'stone' || recipe === 'barrier' ? 0xd9e8f0 : 0xbdb6a6, 0.5);
   const dist = camera.position.distanceTo(_smashV.set(cx, 1, cz));
-  if (dist < 60) sfx.smash(recipe, Math.max(0.15, 1 - dist / 60));
+  const vol = Math.max(0.15, 1 - dist / 60);
+  if (dist < 60) sfx.break(smashSound(recipe) || 'wood', vol);
+  if (posed?.changed && posed.phase === 'fall') {
+    const spec = MAP.boxes.street?.carports?.[b.carport];
+    if (spec) { const [a, c] = spec.roof; smashFx.smash('canopy', [(a[0] + c[0]) / 2, 1.4, (a[2] + c[2]) / 2], [-dx * speed, -dz * speed], 1.2); }
+    if (dist < 70) sfx.break('canopy', Math.min(1, vol + 0.25));
+  }
   peds.scare(at);
   return cx;
+}
+function standProp(b) {
+  const mates = (pred) => breakables.some((q) => q !== b && pred(q) && q.visualDown);
+  if (b.tree !== undefined) knockTree(b.tree, 0, 0, true);
+  else if (b.bench !== undefined) knockStreet('bench', b.bench, 0, 0, true);
+  else if (b.light !== undefined) knockStreet('light', b.light, 0, 0, true);
+  else if (b.lamp !== undefined) knockStreet('lamp', b.lamp, 0, 0, true);
+  else if (b.play !== undefined) { if (!mates((q) => q.play === b.play)) knockStreet('play', b.play, 0, 0, true); }
+  else if (b.fountain !== undefined) { hideCityBox(b, true); if (!mates((q) => q.fountain === b.fountain)) knockStreet('fountain', b.fountain, 0, 0, true); }
+  else if (b.bush !== undefined) knockBush(b.bush, true);
+  else if (b.color === 0xbbb4a3) { if (!b.deco || !mates((q) => q.deco === b.deco)) knockDeco((b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, 0, 0, true); }
+  else if (b.carport !== undefined) knockCarport(b.carport, 0, 0, true, b.post);
+  else hideCityBox(b, true);
 }
 // The server drops a prop's collision when a car actually overlaps it and says so (propsDown).
 // Tipping from a 2 m proximity test, on a performance.now() clock, laid the mesh down while physics
@@ -251,11 +286,12 @@ function smashTick() {
     if (b.visualDown) continue;
     const until = Math.max(b.knockedUntil || 0, b.hitUntil || 0);
     if (until <= clock) continue;
-    const lead = !b.deco || !breakables.some((q) => q !== b && q.deco === b.deco && q.visualDown);
+    const group = propGroup(b);
+    const lead = !group || !breakables.some((q) => q !== b && propGroup(q) === group && q.visualDown);
     b.visualDown = true;
     if (!(b.knockedUntil > clock)) b.knockedUntil = until;
     knocked.push(b);
-    if (!lead) continue;
+    if (!lead) { if (b.fountain !== undefined) hideCityBox(b); continue; }
     const cx = (b.min[0] + b.max[0]) / 2, cz = (b.min[2] + b.max[2]) / 2;
     let dx = 1, dz = 0, speed = 4, mine = false;
     for (const car of vehicleVisuals.list()) {
@@ -273,8 +309,7 @@ function smashTick() {
   while (knocked.length && knocked[0].knockedUntil <= clock) {
     const b = knocked.shift();
     b.visualDown = false;
-    if (b.deco && breakables.some((q) => q.deco === b.deco && q.visualDown)) continue;
-    if (b.tree !== undefined) knockTree(b.tree, 0, 0, true); else if (b.bench !== undefined) knockStreet('bench', b.bench, 0, 0, true); else if (b.light !== undefined) knockStreet('light', b.light, 0, 0, true); else if (b.color === 0xbbb4a3) knockDeco((b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2, 0, 0, true); else if (b.carport !== undefined) knockCarport(b.carport, 0, 0, true);
+    standProp(b);
   }
 }
 // People on the sidewalks (city only; this device only). Civilian models load in the background.
@@ -394,15 +429,33 @@ function driftFx(car, dt) {
 // Smash sounds per material: wood cracks, metal clangs and rings, glass shatters, stone thumps (all synthesised)
 function noiseHit(t0, type, freq, q, vol, dur) { const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; const g = actx.createGain(); g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur); src.connect(f).connect(g).connect(sfxBus); src.start(t0, Math.random() * 0.5, dur + 0.05); }
 function ring(t0, freq, vol, dur, type = 'triangle') { const o = actx.createOscillator(), g = actx.createGain(); o.type = type; o.frequency.setValueAtTime(freq, t0); o.frequency.exponentialRampToValueAtTime(freq * 0.92, t0 + dur); g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur); o.connect(g).connect(sfxBus); o.start(t0); o.stop(t0 + dur + 0.02); }
+const soundGate = {};
+function sfxLevel() {
+  if (!actx) return 0;
+  const master = Number(store.get('volMaster', 1)), sfxVol = Number(store.get('volSfx', 1));
+  if (!(master > 0.001) || !(sfxVol > 0.001)) return 0;
+  return 1;
+}
+// Distinct impacts. takeSound drops a repeat inside that kind's gap, and a mute (level 0) plays nothing.
+function playBreak(kind, vol = 1) {
+  const level = sfxLevel();
+  if (!level) return;
+  const ev = takeSound(soundGate, kind, performance.now(), vol * level);
+  if (!ev) return;
+  const t0 = actx.currentTime, v = ev.vol;
+  if (kind === 'wood') { noiseHit(t0, 'bandpass', 480, 3.2, 0.5 * v, 0.11); noiseHit(t0 + 0.05, 'bandpass', 260, 2.4, 0.38 * v, 0.2); noiseHit(t0, 'lowpass', 180, 0.7, 0.28 * v, 0.16); }
+  else if (kind === 'metal') { noiseHit(t0, 'highpass', 1800, 0.6, 0.22 * v, 0.08); ring(t0, 280 + Math.random() * 40, 0.26 * v, 0.55); ring(t0 + 0.02, 740 + Math.random() * 60, 0.14 * v, 0.42); ring(t0 + 0.04, 1480, 0.06 * v, 0.3, 'sine'); }
+  else if (kind === 'stone') { noiseHit(t0, 'lowpass', 200, 0.8, 0.55 * v, 0.28); noiseHit(t0 + 0.06, 'bandpass', 900, 1.2, 0.22 * v, 0.22); }
+  else if (kind === 'concrete') { noiseHit(t0, 'lowpass', 140, 0.7, 0.62 * v, 0.36); noiseHit(t0 + 0.03, 'bandpass', 1100, 1.4, 0.28 * v, 0.14); noiseHit(t0 + 0.08, 'highpass', 2200, 0.5, 0.16 * v, 0.28); }
+  else if (kind === 'canopy') { noiseHit(t0, 'lowpass', 90, 0.6, 0.7 * v, 0.7); ring(t0, 70, 0.4 * v, 0.55, 'sine'); ring(t0 + 0.12, 180, 0.16 * v, 0.4); noiseHit(t0 + 0.18, 'bandpass', 400, 1.5, 0.3 * v, 0.45); const o = actx.createOscillator(), g = actx.createGain(); o.type = 'sawtooth'; o.frequency.setValueAtTime(220, t0); o.frequency.exponentialRampToValueAtTime(70, t0 + 0.45); g.gain.setValueAtTime(0.08 * v, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.45); o.connect(g).connect(sfxBus); o.start(t0); o.stop(t0 + 0.48); }
+  else if (kind === 'flesh') { noiseHit(t0, 'lowpass', vol > 0.85 ? 160 : 420, 0.8, (vol > 0.85 ? 0.6 : 0.4) * v, vol > 0.85 ? 0.2 : 0.09); ring(t0, vol > 0.85 ? 58 : 110, 0.22 * v, vol > 0.85 ? 0.18 : 0.08, 'sine'); }
+  else if (kind === 'kill') { noiseHit(t0, 'lowpass', 240, 0.8, 0.4 * v, 0.1); ring(t0, 523, 0.2 * v, 0.12, 'triangle'); ring(t0 + 0.07, 659, 0.2 * v, 0.12, 'triangle'); ring(t0 + 0.14, 784, 0.22 * v, 0.16, 'triangle'); ring(t0 + 0.22, 1046, 0.16 * v, 0.22, 'sine'); }
+}
 const sfx = {
-  smash: (kind, vol = 1) => {
-    if (!actx) return; const t0 = actx.currentTime;
-    noiseHit(t0, 'lowpass', 900, 0.7, 0.5 * vol, 0.18); // the impact itself
-    if (kind === 'bench' || kind === 'tree') { noiseHit(t0 + 0.01, 'bandpass', 520, 3, 0.45 * vol, 0.12); noiseHit(t0 + 0.06, 'bandpass', 380, 4, 0.3 * vol, 0.2); if (kind === 'tree') noiseHit(t0 + 0.12, 'highpass', 2500, 0.5, 0.15 * vol, 0.6); } // crack, splinter, rustling leaves
-    if (kind === 'light' || kind === 'lamp' || kind === 'post' || kind === 'play') { ring(t0, 310 + Math.random() * 60, 0.22 * vol, 0.7); ring(t0, 735 + Math.random() * 80, 0.12 * vol, 0.5); ring(t0, 1480, 0.05 * vol, 0.35, 'sine'); } // metal clang and ring
-    if (kind === 'light' || kind === 'lamp') { noiseHit(t0 + 0.02, 'highpass', 4500, 0.8, 0.3 * vol, 0.35); for (let i = 0; i < 4; i++) ring(t0 + 0.05 + Math.random() * 0.25, 3000 + Math.random() * 3000, 0.04 * vol, 0.08, 'sine'); } // glass shatter and tinkles
-    if (kind === 'stone') { noiseHit(t0, 'lowpass', 220, 1, 0.6 * vol, 0.35); noiseHit(t0 + 0.08, 'bandpass', 1200, 1, 0.2 * vol, 0.5); } // stone thud and water splash
-  },
+  smash: (kind, vol = 1) => playBreak(smashSound(kind) || 'wood', vol),
+  break: (kind, vol = 1) => playBreak(kind, vol),
+  flesh: (heavy = false, vol = 1) => playBreak('flesh', heavy ? Math.max(vol, 0.9) : Math.min(vol, 0.8)),
+  eliminate: (vol = 1) => playBreak('kill', vol),
   skid: (vol = 1) => { if (!actx) return; const t0 = actx.currentTime; const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 6; const g = actx.createGain(); g.gain.setValueAtTime(0.12 * vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.28); src.connect(f).connect(g).connect(sfxBus); src.start(t0, Math.random() * 0.5, 0.3); },
   horn: (vol = 1) => { blip(392, 0.45, 'square', 0.09 * vol); blip(494, 0.45, 'square', 0.07 * vol); },
   swing: () => { if (!actx) return; const t0 = actx.currentTime; const src = actx.createBufferSource(); src.buffer = noise; const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(900, t0); f.frequency.exponentialRampToValueAtTime(3000, t0 + 0.15); const g = actx.createGain(); g.gain.setValueAtTime(0.25, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.18); src.connect(f).connect(g).connect(sfxBus); src.start(t0, 0, 0.2); },
@@ -1731,6 +1784,21 @@ function onMessage(m) {
       break;
     case 'invited': showInvite(m.from, m.code); break;
     case 'rtc': if (m.from && m.data && !muted.has(m.from)) voice.onSignal(m.from, m.data); break;
+    case 'wallHit': { // a fast hit on a building: dust, sparks and a crack decal. The wall stays up.
+      const at = m.at, n = m.n || [0, 0, 1], s = m.s || 8;
+      if (!at) break;
+      impactFx.crack(at, n, Math.min(1.4, s / 18));
+      for (let i = 0; i < 4; i++) puff([at[0] + n[0] * 0.25, at[1] + (i - 1.5) * 0.18, at[2] + n[2] * 0.25], 0xc8c2b4, 0.32 + i * 0.08);
+      if (s > 12) sparks(at, 0xffe0a0, 8);
+      const dist = camera.position.distanceTo(_smashV.set(at[0], at[1], at[2]));
+      if (dist < 70) sfx.break('concrete', Math.max(0.2, 1 - dist / 70) * Math.min(1, s / 16));
+      break;
+    }
+    case 'canopy': { // fallen roof collision. The mesh is tipped from propsDown so this only moves the slab.
+      const spec = MAP.boxes.street?.carports?.[m.i];
+      if (spec) ensureCanopySlab(MAP.boxes, spec, m.i, m.down || []);
+      break;
+    }
     case 'propsDown': for (const [x, z] of m.pts || []) { // the server knocked these props over: drop their collision on this clock
       let best = null, bd = 0.2;
       for (const b of breakables) {
@@ -1854,6 +1922,7 @@ function onMessage(m) {
       const from = r?.cur ? [r.cur.p[0], r.cur.p[1] + 1.3, r.cur.p[2]] : m.o;
       flashAt(from, 0.6);
       if (WEAPONS[m.w]?.rocketSpeed) { launchRocket(from, m.ends[0]); } else for (const e of m.ends) { tracer(from, e, WEAPONS[m.w]?.color); if (!e[3]) { sparks(e, 0xffd54f, 4); puff(e); } else sparks(e, 0xff1744, 5); }
+      if (m.id !== me.id) { const hit = (m.ends || []).find((e) => e[3]); if (hit) { const d = camera.position.distanceTo(_smashV.set(hit[0], hit[1], hit[2])); if (d < 48) sfx.flesh(false, Math.max(0.15, 1 - d / 48) * 0.65); } }
       const dist = Math.hypot(m.o[0] - me.p[0], m.o[1] - me.p[1], m.o[2] - me.p[2]);
       shotSound(m.w, Math.min(0.8, 6 / (dist + 3)));
       break;
@@ -1861,7 +1930,14 @@ function onMessage(m) {
     case 'hit': {
       hitMarker(m.kill ? 'kill' : m.head ? 'head' : '');
       if (m.at) damageNumber(m.at, m.dmg, m.kill ? 'kill' : m.head ? 'head' : '');
-      m.kill ? null : me.weapon === 'unarmed' ? (sfx.punch(m.dmg > 18), shake = Math.min(0.5, shake + 0.12)) : m.head ? sfx.head() : sfx.hit(); // 0.16.57 your punch lands with a thud
+      if (m.kill && m.target === 'civ') sfx.eliminate();
+      else if (!m.kill) {
+        if (m.w === 'fists' || (me.weapon === 'unarmed' && !m.w)) { sfx.punch(m.dmg > 18); shake = Math.min(0.5, shake + 0.12); }
+        else if (m.w === 'car' || m.w === 'carboom') sfx.flesh(true);
+        else if (m.w === 'knife' || m.w === 'bat' || m.w === 'baton') sfx.hit();
+        else if (m.head) sfx.head();
+        else sfx.flesh(false); // bullet or civilian: a body impact, not a beep
+      }
       break;
     }
     case 'hurt': {
@@ -1878,7 +1954,7 @@ function onMessage(m) {
     case 'kill': if (m.victim === me.id) { wheel.close(false); me.down = false; me.vehicle = null; me.parachuting = false; } onKillMsg(m); break;
     case 'knockdown': // run over by a car (GTA): you fall flat; you stay down while a car is on you
       me.down = true; me.stance = 2; me.v = [0, 0, 0]; updateStanceHud();
-      shake = Math.min(1, shake + 0.9); vibrate([60, 40, 90]); sfx.hurt(); sfx.smash?.('play', 0.6);
+      shake = Math.min(1, shake + 0.9); vibrate([60, 40, 90]); sfx.hurt(); sfx.flesh(true, 0.85);
       centerMsg(t('hud.knocked'), 2200);
       break;
     case 'getUp': me.down = false; if (canStance(me.p, 0, MAP.boxes)) { me.stance = 0; updateStanceHud(); } break;
@@ -1927,7 +2003,7 @@ function onKillMsg(m) {
   if (m.killer === me.id) {
     me.streak = m.streak;
     if (m.head) me.heads++;
-    sfx.kill();
+    sfx.eliminate();
     vibrate([30, 40, 60]);
     centerMsg(t('hud.youKilled', { name: nameOf(m.victim) }) + (m.backstab ? t('hud.backstab') : m.head ? t('hud.headshot') : ''), 1800);
     $('streak').textContent = me.streak >= 2 ? t('hud.streak', { n: me.streak }) : '';
@@ -3507,7 +3583,7 @@ function frame(now) {
   minimapTick(now);pingTick();pingHudTick(now);animateNature(now/1000);animateStreet(now/1000);grass.update(camera.position);followSun(camera.position.x,camera.position.z);
   const dt = Math.min(0.05, (now - lastFrame) / 1000);
   lastFrame = now;
-  if (me.id) { peds.update(dt, now / 1000, camera.position); smashTick(); smashFx.update(dt); }
+  if (me.id) { peds.update(dt, now / 1000, camera.position); smashTick(); smashFx.update(dt); animateCarports(dt); impactFx.update(dt); }
   gunShopTick(now, dt);
   evVis.update(dt, now, me.yaw + (me.vehicle ? carLook.yaw : 0));
   skydiveTick(dt, now); // every frame, so the wind stops and the altimeter hides after landing or death // people on the sidewalks; cars smashing props
