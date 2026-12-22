@@ -1241,6 +1241,28 @@ body.touch #t-grapple { display: flex; right: 196px; bottom: 176px; width: 48px;
 body.touch #t-grapple.empty { opacity: .45; }
 #t-grapple .tcount { position: absolute; right: -4px; top: -4px; min-width: 18px; height: 18px; border-radius: 9px; background: #ff3b4a; color: #fff; font: 700 11px/18px Rubik, system-ui, sans-serif; text-align: center; }
 body.in-car #t-grapple, body.chute #t-grapple { display: none !important; }
+/* Driving: dim on-foot actions that are already visible. Never un-hide a button that was display:none / .hidden / [hidden]. */
+body.in-car #touch #t-fire:not([hidden]):not(.hidden),
+body.in-car #touch #t-jump:not([hidden]):not(.hidden),
+body.in-car #touch #t-glitch:not([hidden]):not(.hidden),
+body.in-car #touch #t-aim:not([hidden]):not(.hidden),
+body.in-car #touch #t-reload:not([hidden]):not(.hidden),
+body.in-car #touch #t-weapon:not([hidden]):not(.hidden),
+body.in-car #touch #t-car:not([hidden]):not(.hidden),
+body.in-car #t-grapple:not([hidden]):not(.hidden),
+body.in-car #weapon-slots:not([hidden]):not(.hidden),
+body.in-car #weapon-slots button:not([hidden]):not(.hidden) {
+  opacity: 0.14;
+  filter: grayscale(1) brightness(0.65);
+  pointer-events: none;
+}
+body.in-car #touch .tbtn[hidden],
+body.in-car #touch .tbtn.hidden,
+body.in-car #t-grapple[hidden],
+body.in-car #weapon-slots[hidden],
+body.in-car #weapon-slots.hidden {
+  display: none !important;
+}
 @media (max-height: 360px) { body.touch #t-grapple { right: 122px; bottom: 158px; width: 44px; height: 44px; } } /* small phones: between the ammo box and the reload button */
 #rope-chip { font: 600 12px Rubik, system-ui, sans-serif; opacity: .85; margin-top: 2px; }
 #rope-chip kbd { font: 600 10px Rubik, system-ui, sans-serif; border: 1px solid rgba(255,255,255,.35); border-radius: 4px; padding: 0 4px; }

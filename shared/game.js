@@ -17,7 +17,7 @@ import { itemById } from './shop.js';
 import {PLAYER_LIMIT,ffaCapacity} from './limits.js';
 
 // Each call creates an independent match (one per room).
-// Game modes. Team modes start from a lobby (choose team, ready up) and have no bots.
+// Game modes. Team modes start from a lobby (choose team, ready up). Empty slots fill with bots so two friends can play 2v2.
 export const MODES = {
   ffa: { teams: false, perTeam: PLAYER_LIMIT, killLimit: 25 },
   duel: { teams: true, perTeam: 1, killLimit: 10 },
@@ -171,15 +171,34 @@ export function createGame(opts = {}) {
     return { t: 'lobby', mode, perTeam: M.perTeam, state: match.state, countdownAt: match.countdownAt, players: roster() };
   }
   const sendLobby = () => broadcast(lobbyState());
-  // Ready when every player is ready, both teams have someone and team sizes match
+  function fillTeamBots() {
+    if (!M.teams) return;
+    const used = new Set([...players.values()].filter((p) => p.bot).map((b) => b.name));
+    while ((teamOf('A').length < M.perTeam || teamOf('B').length < M.perTeam) && players.size < MAX_PLAYERS) {
+      const a = teamOf('A').length, b = teamOf('B').length;
+      const team = a < M.perTeam && (a <= b || b >= M.perTeam) ? 'A' : 'B';
+      if (teamOf(team).length >= M.perTeam) break;
+      const name = '🤖 ' + (BOT_NAMES.find((n) => !used.has('🤖 ' + n)) || 'Bot' + nextId);
+      used.add(name);
+      const bot = newPlayer(name, true);
+      bot.character = CHARACTERS[Math.floor(Math.random() * CHARACTERS.length)].id;
+      assignTeam(bot, team);
+      bot.ready = true;
+    }
+  }
+  function clearTeamBots() {
+    for (const p of [...players.values()]) if (p.bot) { players.delete(p.id); broadcast({ t: 'leave', id: p.id }); }
+  }
+  // Start when every human in the room is ready. Remaining team slots fill with bots.
   function checkStart() {
     if (match.state !== 'lobby') return;
-    const a = teamOf('A'), b = teamOf('B');
-    const ok = a.length === M.perTeam && b.length === M.perTeam && [...players.values()].every((p) => p.ready);
+    const readyHumans = humans();
+    const ok = readyHumans.length >= 1 && readyHumans.every((p) => p.ready);
     match.countdownAt = ok ? Date.now() + 3000 : 0;
     sendLobby();
   }
   function startTeamMatch() {
+    fillTeamBots();
     match.state = 'playing';
     match.countdownAt = 0;
     match.endsAt = Date.now() + MATCH_SECONDS * 1000;
@@ -498,6 +517,7 @@ export function createGame(opts = {}) {
     if (M.teams) {
       // Team modes go back to the lobby; everyone readies up again
       match.state = 'lobby';
+      clearTeamBots();
       for (const p of players.values()) { p.ready = false; p.alive = false; }
       broadcast({ t: 'match', state: 'lobby', mode });
       sendRoster();
@@ -581,6 +601,7 @@ export function createGame(opts = {}) {
   }
   const BOT_NAMES = ['Neon', 'Blitz', 'Turbo', 'Pixel', 'Robo', 'Shadow', 'Spark', 'Comet', 'Galaxy', 'Rainbow'];
   function balanceBots() {
+    if (M.teams) return; // team bots are filled when the lobby starts and cleared afterwards
     const total = players.size;
     const bots = [...players.values()].filter((p) => p.bot);
     const want = humans().length ? Math.max(0, config.bots - humans().length) : 0;
@@ -857,9 +878,13 @@ export function createGame(opts = {}) {
       if (!m || typeof m.t !== 'string') return;
 
       if (m.t === 'join' && !me) {
-        if (humans().length >= MAX_PLAYERS || (M.teams && !smallerTeam())) { ws.send(JSON.stringify({ t: 'full' })); ws.close(); return; }
-        // Make room by removing a bot if the arena is full
-        if (players.size >= MAX_PLAYERS) {
+        if (humans().length >= MAX_PLAYERS) { ws.send(JSON.stringify({ t: 'full' })); ws.close(); return; }
+        // Team rooms may already be filled with bots so two friends could start. A later human replaces a bot.
+        if (M.teams && !smallerTeam()) {
+          const bot = [...players.values()].find((p) => p.bot);
+          if (!bot) { ws.send(JSON.stringify({ t: 'full' })); ws.close(); return; }
+          players.delete(bot.id); broadcast({ t: 'leave', id: bot.id });
+        } else if (players.size >= MAX_PLAYERS) {
           const bot = [...players.values()].find((p) => p.bot);
           if (bot) { players.delete(bot.id); broadcast({ t: 'leave', id: bot.id }); }
         }

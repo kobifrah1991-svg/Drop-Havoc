@@ -1,10 +1,10 @@
 # Drop Havoc – Privacy Policy
 
-> This document describes the data practices of the Drop Havoc game as implemented in the source code at the date below. **It is a draft for review. It is not legal advice and is not a binding legal opinion.** A lawyer should review it before it is published or used in a store listing.
+> This document describes the data practices of the Drop Havoc game as implemented in the source code at the date below.
 
-_Last updated: 17 November 2026_
+_Last updated: 22 December 2026_
 
-Drop Havoc ("the game") is operated by **Scitedra Games / Scitedra Labs**, Israel (the "controller"; this identification is a **proposal**, pending confirmation of the registered business name, number and address). For privacy questions, access requests and deletion requests, contact **scitedra.labs@gmail.com**. You can also delete your account in the game, from Settings and from the pause screen, as described below.
+Drop Havoc ("the game") is operated by **Scitedra Games** (Kobi Yifrach), Israel. For privacy questions, access requests and deletion requests, contact **scitedra.labs@gmail.com**. You can also delete your account in the game, from Settings and from the pause screen, as described below.
 
 ## What we collect
 
@@ -28,7 +28,7 @@ On your device the game may store a guest ID, a sign-in choice and similar setti
 
 ## Services and processors
 
-These providers process data on our behalf or receive technical data as described, for the purposes and in the locations below. The exact cloud region is the one configured on each account; we will name a specific region here once it is confirmed.
+These providers process data on our behalf or receive technical data as described, for the purposes and in the locations below. The cloud region is the one configured on each account.
 
 | Provider | What it does | What is stored or seen | Location |
 |---|---|---|---|
@@ -53,15 +53,13 @@ We share data with competent authorities only when the law requires it.
 
 ## Retention
 
-The retention periods in this section are **proposals, pending the operator's confirmation and legal review**. They are not yet a final decision.
-
-- **Account and progress data** is kept while the account is active, and is deleted 12 months after the last login, or sooner on request. (12 months is a proposed period.)
-- **Player reports** are kept for **90 days** (a proposed default), and then deleted, unless a longer period is required to finish an open moderation case or to meet a legal obligation.
-- **Ban, mute and admin audit records** are kept for up to 12 months after the restriction ends, or for 12 months after the action if there is no end date, unless a longer period is required by law. (These 12-month periods are proposals.) A ban that is set with no end date stays in force until it is lifted; the underlying record follows the same retention rule once it is no longer in force.
+- **Account and progress data** is kept while the account is active, and is deleted 12 months after the last login, or sooner on request.
+- **Player reports** are kept for **90 days**, and then deleted, unless a longer period is required to finish an open moderation case or to meet a legal obligation.
+- **Ban, mute and admin audit records** are kept for up to 12 months after the restriction ends, or for 12 months after the action if there is no end date, unless a longer period is required by law. A ban that is set with no end date stays in force until it is lifted; the underlying record follows the same retention rule once it is no longer in force.
 - **Guest data on your device** is removed when you clear the game's data or uninstall the app. A copy on the server is handled like other account data.
 - **Technical hosting logs** follow the relevant provider's retention settings.
 
-There is currently no automatic deletion job in the game code. If confirmed, the periods above are the policy we intend to apply operationally, including by honouring deletion requests.
+There is currently no automatic deletion job in the game code. The periods above are the policy we apply operationally, including by honouring deletion requests.
 
 ## Your rights
 
@@ -69,9 +67,9 @@ Depending on the law that applies to you, you may have the right to access the p
 
 These rights are provided under Israel's Privacy Protection Law, including Amendment 13. You may also lodge a complaint with the Israeli Privacy Protection Authority.
 
-If you are in the European Economic Area, the United Kingdom or another place where the GDPR or a similar law applies, you may have the additional rights given by that law (including data portability, the right to object to processing based on legitimate interests, and the right to lodge a complaint with your local supervisory authority). We include this section because the game is available online; whether we have users in those places should be confirmed before publication.
+If you are in the European Economic Area, the United Kingdom or another place where the GDPR or a similar law applies, you may have the additional rights given by that law (including data portability, the right to object to processing based on legitimate interests, and the right to lodge a complaint with your local supervisory authority).
 
-To delete your account, use the in-game option described below once it is released, or email us. To exercise other rights, email **scitedra.labs@gmail.com**:
+To delete your account, use the in-game option described below, or email us. To exercise other rights, email **scitedra.labs@gmail.com**:
 
 - from the Google account you used to sign in; or
 - for a guest account, tell us your nickname and roughly when and on which platform you played.
@@ -80,7 +78,7 @@ We will respond to email requests within 30 days, or sooner if the applicable la
 
 <h2 id="delete">How to delete your account and data</h2>
 
-Once in-app deletion is released, you can delete your account in the game: in **Settings**, and on the **pause** screen (under Settings). This will be the primary way to delete a Google or guest account. Until then, and as an alternative afterwards, email us as described below.
+You can delete your account in the game: in **Settings**, and on the **pause** screen (under Settings). This is the primary way to delete a Google or guest account. You can also email us as described below.
 
 You can also email **scitedra.labs@gmail.com** with the subject "Delete my Drop Havoc account". Send it from the Google account you signed in with, or, for a guest account, write your nickname and roughly when you last played. We will respond to email requests within 30 days, or sooner if the applicable law requires it, and confirm by email.
 
@@ -90,15 +88,15 @@ If deletion cannot start because of a server configuration problem, nothing is d
 
 Records we must keep for a legal obligation may be kept for the periods set out above and then deleted.
 
-Uninstalling the app or clearing its data removes the guest ID and local settings from your device, but it does not by itself delete the server copy. Use the in-game option (once released) or the email above if you also want the server copy removed.
+Uninstalling the app or clearing its data removes the guest ID and local settings from your device, but it does not by itself delete the server copy. Use the in-game option or the email above if you also want the server copy removed.
 
 ## Children
 
-The game is intended for players aged **16 and over** (proposed minimum age, pending the operator's confirmation). It contains realistic weapons, violence and chat with other players, including strangers. We do not knowingly collect personal data from children under that age. If you believe a child under that age gave us personal data, contact us and we will delete it.
+The game is intended for players aged **16 and over**. It contains realistic weapons, violence and chat with other players, including strangers. We do not knowingly collect personal data from children under that age. If you believe a child under that age gave us personal data, contact us and we will delete it.
 
 ## International transfers
 
-Some of the providers listed above may process data outside Israel (for example in the United States or the European Union), according to the region configured on each service. Where a transfer law applies, we rely on the provider's published terms and transfer tools (such as standard contractual clauses) and on the need to operate the online game. Specific regions will be filled in once they are confirmed.
+Some of the providers listed above may process data outside Israel (for example in the United States or the European Union), according to the region configured on each service. Where a transfer law applies, we rely on the provider's published terms and transfer tools (such as standard contractual clauses) and on the need to operate the online game.
 
 ## Security
 

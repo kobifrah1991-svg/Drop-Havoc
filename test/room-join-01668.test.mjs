@@ -22,7 +22,7 @@ test('a stale "server down" check no longer blocks joining a listed room', () =>
   assert.match(ping, /pinging\.delete\(sv\.id\)/);
   // lobby messages reach the start screen too
   assert.match(client, /function lobbyStatus\(text\) \{ \$\('menu-status'\)\.textContent = text; startMenuRef\?\.notice\?\.\(text\); \}/);
-  assert.match(client, /case 'lobbyError':[\s\S]{0,200}lobbyStatus\(t\(m\.key\)\)/);
+  assert.match(client, /case 'lobbyError':[\s\S]{0,500}lobbyStatus\(t\(m\.key\)\)/);
   assert.match(client, /if \(!opened\) \{ lobbyStatus\(t\('rooms\.unavailable'\)\)/);
   assert.match(client, /serverUp: \(sv\) => \{ if \(serverState\.get\(sv\.id\)\?\.down\) pingServer\(sv\); \}/);
 });

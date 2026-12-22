@@ -27,6 +27,7 @@ import { PAYWALL_ENABLED } from './shared/entitlements.js';
 import { P2PHostSocket, P2PGuestSocket, p2pErrorKey, validCode } from './p2p.js';
 import { createVoice } from './voice.js';
 import { ONLINE_SERVERS } from './shared/servers.js';
+import { PUBLIC_PLAY_URL, ONLINE_SERVER_ID, parseInviteSearch, inviteUrl, inviteShareText, inviteQuery, validRoomCode, cleanMapId } from './shared/invite.js';
 import {GAME_PROTOCOL} from './shared/protocol.js';
 import { BRAND } from './shared/brand.js';
 import { applyLook, viewButtonAction } from './shared/car-look.js';
@@ -969,7 +970,10 @@ function handleChatText(text) {
       if (matches.length !== 1) return addChat({ sys: true, key: 'sys.noSuchPlayer' });
       return net({ t: 'report', id: matches[0].id, reason: rest.join(' ') });
     }
-    if (cmd === 'invite') return net({ t: 'invite', email: name || '' });
+    if (cmd === 'invite') {
+      if (!(googleUser || googleCredential) || googleProbe() === 'off') { offerInviteFallback('sys.inviteShareFallback'); return; }
+      return net({ t: 'invite', email: name || '' });
+    }
     // Admin commands: sent as requests; the server decides whether this player may run them
     if (ADMIN_COMMANDS.includes(cmd)) return net({ t: 'admin', cmd, args: [name, ...rest].filter((a) => a !== undefined && a !== '') });
     if (cmd === 'room') return addChat({ sys: true, key: roomCode ? 'sys.roomCode' : 'sys.noRoom', p: { code: roomCode } });
@@ -1584,8 +1588,7 @@ function showRoomCode(code) {
   el.textContent = t('p2p.codeHud', { code });
   el.classList.remove('hidden');
   el.onclick = () => {
-    const link = location.href.split('?')[0].split('#')[0] + (lobby?.p2p ? '?join=' : '?room=') + code;
-    const text = t('p2p.shareText', { code }) + (location.protocol.startsWith('http') ? ' ' + link : '');
+    const text = inviteShareText({ code, url: currentInviteUrl(code), t });
     if (navigator.share && isTouch) navigator.share({ text }).catch(() => {});
     else navigator.clipboard?.writeText(text).then(() => addChat({ sys: true, key: 'p2p.copied' })).catch(() => {});
   };
@@ -1717,7 +1720,7 @@ function onMessage(m) {
       net(lobby.action);
       break;
     case 'room':
-      if (m.map && m.map !== MAP.id) { store.set('map', m.map); const u = new URL(location.href); u.search = ''; u.searchParams.set('room', m.code); u.searchParams.set('server', selectedServer()?.id || ''); ws.close(); location.href = u.toString(); return; } // 0.16.42: load the room's map first
+      if (m.map && m.map !== MAP.id) { switchMapAndRejoin(m.map, { t: 'joinCode', code: m.code, pass: lobby?.action?.pass || '' }); return; } // 0.16.42: load the room's map first
       roomCode = m.code; roomMode = m.mode || 'ffa'; updatePassiveBtn();
       showRoomCode(m.code);
       $('scoreboard').querySelector('h2').textContent = t('hud.scoreboardRoom', { code: m.code });
@@ -1725,6 +1728,10 @@ function onMessage(m) {
       break;
     case 'lobbyError':
       if (m.key === 'sys.rejoinFailed') { try { sessionStorage.setItem('arena.notice', t(m.key)); } catch { /* ignore */ } location.reload(); return; }
+      if (m.key === 'sys.roomNotFound' && lastAction?.t === 'joinCode' && lastAction.code && !lastAction.triedP2p) {
+        startOnline({ t: 'p2pJoin', code: lastAction.code, triedP2p: true });
+        return;
+      }
       lobbyStatus(t(m.key));
       $('play').disabled = false;
       ws.close();
@@ -1790,9 +1797,8 @@ function onMessage(m) {
       // 0.16.40: the match (P2P host / server) decides the map. If this device rendered another map, switch and rejoin —
       // otherwise a guest saw its own small arena while the host's city sim parachuted it from the plane.
       if (m.map && m.map !== MAP.id && lastAction && lastAction.t !== 'p2pHost') {
-        store.set('map', m.map);
-        try { sessionStorage.setItem('arena.autojoin', JSON.stringify({ action: lastAction, name: lastName })); } catch { /* ignore */ }
-        location.reload(); return;
+        switchMapAndRejoin(m.map, lastAction);
+        return;
       }
       reconnectTries = 0;
       me.id = m.id; me.color = m.color;
@@ -1906,7 +1912,10 @@ function onMessage(m) {
     case 'knifeEnd': { const k=knifeFlights.get(m.id); if(k){scene.remove(k.obj);knifeFlights.delete(m.id);} if(m.at)sparks(m.at,0xeceff1,4); break; }
     case 'boom': explosion(m.at); peds.scare(m.at); break;
     case 'leave': { const r = remotes.get(m.id); if (r) { scene.remove(r.group); remotes.delete(m.id); } break; }
-    case 'chat': addChat(m); break;
+    case 'chat':
+      addChat(m);
+      if (m.sys && (m.key === 'sys.inviteOffline' || m.key === 'sys.inviteNeedsLogin')) offerInviteFallback(m.key === 'sys.inviteNeedsLogin' ? 'sys.inviteShareFallback' : 'sys.inviteOffline');
+      break;
     case 'match': onMatch(m); break;
   }
 }
@@ -2927,9 +2936,40 @@ try { googleCredential = sessionStorage.getItem('arena.gcred'); } catch { /* sto
 // Signed in with Google on an earlier visit (Firebase): get a fresh token in the background
 if (!googleCredential) { let r = null; try { r = localStorage.getItem('arena.fbr'); } catch { /* storage blocked */ } if (r) setTimeout(() => refreshFirebase().then((ok) => { if (ok) { store.set('gate', 'google'); showAccount(); leaveGate(); } }), 600); }
 let lastAction = null, lastName = '';
+function onlineServer() {
+  return servers.find((sv) => sv.id === ONLINE_SERVER_ID) || servers.find((sv) => !sv.offline) || null;
+}
+function useOnlineServer(id) {
+  const wanted = (id && servers.find((sv) => sv.id === id && !sv.offline)) || onlineServer();
+  if (!wanted) return false;
+  selectedServerId = wanted.id;
+  store.set('server', wanted.id);
+  renderServers();
+  return true;
+}
+function currentInviteUrl(code = roomCode) {
+  return inviteUrl({ room: code, server: ONLINE_SERVER_ID, map: MAP.id });
+}
+function switchMapAndRejoin(map, action) {
+  const next = cleanMapId(map) || map;
+  store.set('map', next);
+  try { sessionStorage.setItem('arena.autojoin', JSON.stringify({ action, name: $('name')?.value || lastName || '' })); } catch { /* ignore */ }
+  try {
+    const u = new URL(location.href);
+    const q = inviteQuery({ room: action?.code || roomCode || '', server: selectedServer()?.id || ONLINE_SERVER_ID, map: next });
+    u.search = q;
+    location.href = u.toString();
+  } catch {
+    location.reload();
+  }
+}
 function startOnline(action) {
   lastAction = action;
-  const sv=selectedServer(),state=serverState.get(sv?.id),peer=action.t==='p2pHost'||action.t==='p2pJoin';
+  const peer=action.t==='p2pHost'||action.t==='p2pJoin';
+  // Room codes, private friend rooms and online matchmaking always use Drop Havoc Online.
+  // Solo practice still selects the on-device server before calling startOnline({ t: 'quickMatch' }).
+  if (!peer && ['joinCode', 'create', 'quickRoam', 'rejoin'].includes(action.t)) useOnlineServer(action.server);
+  const sv=selectedServer(),state=serverState.get(sv?.id);
   if(!peer&&!sv?.offline&&state?.incompatible){lobbyStatus(t('rooms.version'));return;}
   // 0.16.68 "down" only means the /config check gave up (often while the free server was still waking): it went
   // stale and silently blocked Join / Quick match / Create while the room list showed the server up with players.
@@ -2971,9 +3011,6 @@ function showTab(name) {
 }
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab)));
 showTab(store.get('tab', 'play'));
-// Invite links for friend rooms: ?join=CODE
-const p2pFromLink = (new URLSearchParams(location.search).get('join') || '').toUpperCase();
-if (validCode(p2pFromLink)) { showTab('friends'); $('p2p-code').value = p2pFromLink; $('menu-status').textContent = t('p2p.invitedLink'); }
 $('roam-go').addEventListener('click', () => startOnline({ t: 'quickRoam' })); // free roam: open city, join any time
 $('create').addEventListener('click', () => startOnline({ t: 'create', mode: $('mode').value, capacity:Number($('room-capacity').value),public: $('room-public').checked }));
 $('join-code').addEventListener('click', () => {
@@ -2982,16 +3019,37 @@ $('join-code').addEventListener('click', () => {
   startOnline({ t: 'joinCode', code });
 });
 
-// Invitations from friends (by Gmail) and invite links (?room=CODE)
+// Invitations from friends (by Gmail) and invite links (?room=CODE / ?join=CODE)
 function showInvite(from, code) {
   const box = $('invite');
   box.querySelector('span').textContent = t('hud.inviteFrom', { from, code });
   box.classList.remove('hidden');
-  box.querySelector('.yes').onclick = () => { location.href = location.pathname + '?room=' + code; };
+  box.querySelector('.yes').onclick = () => { beginInviteJoin({ room: String(code || '').toUpperCase(), server: ONLINE_SERVER_ID, map: MAP.id }); };
   box.querySelector('.no').onclick = () => box.classList.add('hidden');
 }
-const roomFromLink = new URLSearchParams(location.search).get('room');
-if (roomFromLink) { showTab('servers');$('code').value = roomFromLink.toUpperCase(); $('menu-status').textContent = t('menu.invitedLink'); }
+let pendingInvite = parseInviteSearch(location.search);
+let inviteJoinStarted = false;
+function fillInviteInputs(invite) {
+  if (!invite?.room) return;
+  if ($('code')) $('code').value = invite.room;
+  if ($('p2p-code')) $('p2p-code').value = invite.room;
+  startMenuRef?.setJoinCode?.(invite.room);
+  $('menu-status').textContent = t('menu.invitedLink');
+  startMenuRef?.notice?.(t('menu.invitedLink'));
+}
+function beginInviteJoin(invite = pendingInvite) {
+  if (!invite?.room || inviteJoinStarted) return;
+  if (document.body.classList.contains('is-gated')) { pendingInvite = invite; return; }
+  inviteJoinStarted = true;
+  pendingInvite = invite;
+  useOnlineServer(invite.server || ONLINE_SERVER_ID);
+  fillInviteInputs(invite);
+  startMenuRef?.show?.();
+  startMenuRef?.openOnline?.();
+  const map = cleanMapId(invite.map);
+  if (map && map !== MAP.id) { switchMapAndRejoin(map, { t: 'joinCode', code: invite.room, server: invite.server || ONLINE_SERVER_ID }); return; }
+  startOnline({ t: 'joinCode', code: invite.room, server: invite.server || ONLINE_SERVER_ID });
+}
 
 // Google sign-in (only when a reachable server publishes a Google client ID).
 // arena.gcred is unchanged; a future cleanup may rename arena.* keys.
@@ -3225,6 +3283,7 @@ function leaveGate() {
   document.body.classList.remove('is-gated');
   if ($('menu')) $('menu').inert = false;
   showAccount();
+  if (pendingInvite?.room) beginInviteJoin(pendingInvite);
 }
 function selectGateMethod(method) {
   $('gate-guest')?.setAttribute('aria-checked', method === 'guest' ? 'true' : 'false');
@@ -3364,15 +3423,32 @@ async function loadServers() {
   }
   for (const sv of window.ARENA_SERVERS || ONLINE_SERVERS) if (!list.some((x) => x.url === sv.url)) list.push(sv); // ARENA_SERVERS: override for self-hosting / tests
   servers = [LOCAL_SERVER, ...list.map((sv, i) => ({ id: sv.id || 'srv' + i, ...sv }))];
-  if (!selectedServerId || !servers.some((sv) => sv.id === selectedServerId)) selectedServerId = offlineOnly ? LOCAL_SERVER.id : servers[1]?.id || LOCAL_SERVER.id;
+  const invite = parseInviteSearch(location.search);
+  if (invite.server && servers.some((sv) => sv.id === invite.server && !sv.offline)) selectedServerId = invite.server;
+  else if (invite.room) selectedServerId = onlineServer()?.id || selectedServerId;
+  if (!selectedServerId || !servers.some((sv) => sv.id === selectedServerId)) selectedServerId = invite.room || !offlineOnly ? (onlineServer()?.id || servers[1]?.id || LOCAL_SERVER.id) : LOCAL_SERVER.id;
   renderServers();
   servers.filter((sv) => !sv.offline).forEach(pingServer);
 }
-const roomBrowser=mountRooms({container:$('room-list'),server:selectedServer,join:(code,map,locked)=>{const pass=locked?(prompt(t('rooms.needPass'))||'').trim():'';if(locked&&!pass)return;if(map&&map!==MAP.id){store.set('map',map);const u=new URL(location.href);u.search='';u.searchParams.set('room',code);u.searchParams.set('server',selectedServer()?.id||'');location.href=u.toString();return;}startOnline({t:'joinCode',code,pass});},t});
+const roomBrowser=mountRooms({container:$('room-list'),server:selectedServer,join:(code,map,locked)=>{const pass=locked?(prompt(t('rooms.needPass'))||'').trim():'';if(locked&&!pass)return;useOnlineServer(selectedServer()?.id);if(map&&map!==MAP.id){switchMapAndRejoin(map,{t:'joinCode',code,pass,server:ONLINE_SERVER_ID});return;}startOnline({t:'joinCode',code,pass});},t});
 $('rooms-refresh').onclick=()=>roomBrowser.refresh();
-$('invite-copy').onclick=()=>{if(!roomCode)return;const url=new URL(location.href);url.search='';url.searchParams.set(lobby?.p2p?'join':'room',roomCode);if(!lobby?.p2p)url.searchParams.set('server',selectedServer()?.id||'');navigator.clipboard?.writeText(url.href).then(()=>addChat({sys:true,key:'p2p.copied'})).catch(()=>{});};
-$('invite-many').onclick=()=>{const emails=[...new Set($('friend-emails').value.split(/[\s,;]+/).filter(e=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))].slice(0,4);for(const email of emails)net({t:'invite',email});};
-loadServers();
+$('invite-copy').onclick=()=>{if(!roomCode)return;const text=inviteShareText({code:roomCode,url:currentInviteUrl(roomCode),t});navigator.clipboard?.writeText(text).then(()=>addChat({sys:true,key:'p2p.copied'})).catch(()=>{ lobbyStatus(text); });};
+function offerInviteFallback(reasonKey) {
+  const code = roomCode || '';
+  const url = code ? currentInviteUrl(code) : PUBLIC_PLAY_URL;
+  const text = t(reasonKey) + (code ? ' ' + inviteShareText({ code, url, t }) : '');
+  lobbyStatus(text);
+  addChat({ sys: true, text });
+  if (code) navigator.clipboard?.writeText(inviteShareText({ code, url, t })).catch(() => {});
+}
+$('invite-many').onclick=()=>{
+  const emails=[...new Set($('friend-emails').value.split(/[\s,;]+/).filter(e=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))].slice(0,4);
+  const googleReady = !!(googleUser || googleCredential) && googleProbe() !== 'off';
+  if (!googleReady) { offerInviteFallback('sys.inviteShareFallback'); return; }
+  if (!emails.length) { offerInviteFallback('sys.inviteShareFallback'); return; }
+  for(const email of emails)net({t:'invite',email});
+};
+const serversReady = loadServers();
 $('servers-refresh').addEventListener('click', () => { serverState.clear(); renderServers(); servers.filter((sv) => !sv.offline).forEach(pingServer); });
 
 // ---------- character select with a live 3D preview ----------
@@ -3714,8 +3790,14 @@ try {
   const notice = sessionStorage.getItem('arena.notice');
   if (notice) { $('menu-status').textContent = notice; sessionStorage.removeItem('arena.notice'); }
   const aj = sessionStorage.getItem('arena.autojoin');
-  if (aj) { sessionStorage.removeItem('arena.autojoin'); const { action } = JSON.parse(aj); if (action) setTimeout(() => startOnline(action), 300); }
+  if (aj) { sessionStorage.removeItem('arena.autojoin'); const { action } = JSON.parse(aj); if (action) { inviteJoinStarted = true; setTimeout(() => startOnline(action), 300); } }
 } catch { /* storage blocked */ }
+Promise.resolve(serversReady).then(() => {
+  if (pendingInvite?.room) {
+    fillInviteInputs(pendingInvite);
+    if (!document.body.classList.contains('is-gated') && !inviteJoinStarted) beginInviteJoin(pendingInvite);
+  }
+}).catch(() => {});
 // In-game update: compare this build to version.json on the same origin
 try {
   const verEl = document.querySelector('.brand .ver');
