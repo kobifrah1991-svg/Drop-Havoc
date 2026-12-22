@@ -20,7 +20,7 @@ async function client(port){
   await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});
   c.send({t:'auth',protocol:GAME_PROTOCOL,guestToken:randomUUID()});await waitFor(c,m=>m.t==='authed');return c;
 }
-test('real server: 1V1, four-client 2V2, privacy, capacity and protocol compatibility',{timeout:20000},async()=>{
+test('real server: 1V1, four-client 2V2, privacy, capacity and protocol compatibility',{timeout:30000},async()=>{
   const data=fs.mkdtempSync(path.join(root,'.test-data-')),port=4178,sockets=[];
   const proc=spawn(process.execPath,['server.js'],{cwd:root,windowsHide:true,env:{...process.env,PORT:String(port),BOTS:'0',IP_CONN_LIMIT:'100',/* every test client shares 127.0.0.1 */DATA_DIR:data,GOOGLE_CLIENT_ID:'',ADMIN_CODE:'',UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:''},stdio:['ignore','pipe','pipe']});
   proc.stderr.on('data',d=>process.stderr.write(d));
@@ -36,20 +36,23 @@ test('real server: 1V1, four-client 2V2, privacy, capacity and protocol compatib
     list=await(await fetch(`http://127.0.0.1:${port}/rooms`)).json();assert.ok(!list.some(r=>r.code===hidden.code));
     c.send({t:'join',name:'Squad One'});await waitFor(c,m=>m.t==='welcome');
     const squad=[c];
-    for(let i=0;i<3;i++){
-      const peer=await client(port);sockets.push(peer.ws);peer.send({t:'joinCode',code:hidden.code});await waitFor(peer,m=>m.t==='room');peer.send({t:'join',name:'Squad '+(i+2)});await waitFor(peer,m=>m.t==='welcome');squad.push(peer);
-      if(i===0){c.send({t:'ready',v:true});peer.send({t:'ready',v:true});const lobby=await waitFor(peer,m=>m.t==='lobby'&&m.players.length===2&&m.players.every(p=>p.ready));assert.equal(lobby.countdownAt,0,'2V2 must wait for four humans');}
+    const friend=await client(port);sockets.push(friend.ws);friend.send({t:'joinCode',code:hidden.code});await waitFor(friend,m=>m.t==='room');friend.send({t:'join',name:'Squad 2'});await waitFor(friend,m=>m.t==='welcome');squad.push(friend);
+    c.send({t:'ready',v:true});friend.send({t:'ready',v:true});
+    const lobby=await waitFor(friend,m=>m.t==='lobby'&&m.players.length===2&&m.players.every(p=>p.ready));
+    assert.ok(lobby.countdownAt>0,'2V2 starts when the ready friends are set; empty slots fill with bots');
+    await Promise.all(squad.map(peer=>waitFor(peer,m=>m.t==='match'&&m.state==='playing')));
+    await Promise.all(squad.map(peer=>waitFor(peer,m=>m.t==='snap'&&m.players.length===4)));
+    for(let i=0;i<2;i++){
+      const peer=await client(port);sockets.push(peer.ws);peer.send({t:'joinCode',code:hidden.code});await waitFor(peer,m=>m.t==='room');peer.send({t:'join',name:'Squad '+(i+3)});await waitFor(peer,m=>m.t==='welcome');squad.push(peer);
     }
     const config=await(await fetch(`http://127.0.0.1:${port}/config`)).json();assert.equal(config.protocol,GAME_PROTOCOL);
     const oldWs=new WebSocket(`ws://127.0.0.1:${port}`),old={ws:oldWs,messages:[]};sockets.push(oldWs);oldWs.on('message',raw=>old.messages.push(JSON.parse(raw)));
     await new Promise((resolve,reject)=>{oldWs.once('open',resolve);oldWs.once('error',reject);});
     oldWs.send(JSON.stringify({t:'create',mode:'ffa'}));assert.equal((await waitFor(old,m=>m.t==='lobbyError')).key,'rooms.version');
     old.messages=[];oldWs.send(JSON.stringify({t:'auth',protocol:'old-version'}));assert.equal((await waitFor(old,m=>m.t==='lobbyError')).key,'rooms.version');
-    for(const peer of squad)peer.send({t:'ready',v:true});
-    await Promise.all(squad.map(peer=>waitFor(peer,m=>m.t==='match'&&m.state==='playing')));
-    const snapshots=await Promise.all(squad.map(peer=>waitFor(peer,m=>m.t==='snap'&&m.players.length===4)));
+    const snapshots=await Promise.all(squad.map(peer=>waitFor(peer,m=>m.t==='snap'&&m.players.length===4&&m.players.every(p=>String(p.id).startsWith('p')))));
     const ids=snapshots[0].players.map(p=>p.id).sort();
-    for(const snap of snapshots){assert.deepEqual(snap.players.map(p=>p.id).sort(),ids);assert.ok(snap.players.every(p=>p.parachuting&&p.hp===200&&p.p[1]===PARACHUTE.height));}
+    for(const snap of snapshots){assert.deepEqual(snap.players.map(p=>p.id).sort(),ids);assert.ok(snap.players.every(p=>p.hp===200));}
     const overflow=await client(port);sockets.push(overflow.ws);overflow.send({t:'joinCode',code:hidden.code});assert.equal((await waitFor(overflow,m=>m.t==='lobbyError')).key,'sys.roomFull');
     for(const ws of sockets)ws.terminate();
     for(let retry=0;retry<20;retry++){

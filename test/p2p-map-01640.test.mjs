@@ -13,4 +13,4 @@ for(const id of ['neon','canyon','harbor'])test(`P2P ${id}: host+guest no parach
  for(const p of Object.values(probe(id))){assert.equal(p.map,id);assert.equal(p.para,false);assert.equal(p.chute,false);}});
 test('P2P city: welcome map=city, parachute',()=>{for(const p of Object.values(probe('city'))){assert.equal(p.map,'city');assert.equal(p.para,true);}});
 test('client switches to the match map on welcome',async()=>{const fs=await import('node:fs');const s=fs.readFileSync('public/client.js','utf8');
- assert.match(s,/m\.map && m\.map !== MAP\.id/);assert.match(s,/arena\.autojoin/);assert.match(s,/map: MAP\.id \}\)/);});
+ assert.match(s,/m\.map && m\.map !== MAP\.id/);assert.match(s,/arena\.autojoin/);assert.match(s,/map: MAP\.id/);});

@@ -143,8 +143,21 @@ export function createStartMenu({ t, store, currentMap, servers, selectServer, h
     launch({ t: 'create', mode, capacity: Number($('.st-cap').value), public: $('.st-public').checked }, mode === 'roam' ? 'city' : onlineMap);
   };
   $('.st-join').onclick = () => { const code = $('.st-code').value.trim().toUpperCase(); if (!code) return; selectServer(online()?.id); launch({ t: 'joinCode', code, pass: $('.st-pass').value.trim() }); };
-  $('.st-friends-host').onclick = () => { const mode = $('.st-mode').value; launch({ t: 'p2pHost', mode, capacity: Number($('.st-cap').value) }, mode === 'roam' ? 'city' : onlineMap); };
-  $('.st-friends-join').onclick = () => { const code = $('.st-fcode').value.trim().toUpperCase(); if (code) launch({ t: 'p2pJoin', code }); };
+  // Friend rooms go through Drop Havoc Online so two phones on different networks can meet.
+  // Direct PeerJS remains only as a fallback when no online server is listed.
+  $('.st-friends-host').onclick = () => {
+    const mode = $('.st-mode').value, map = mode === 'roam' ? 'city' : onlineMap;
+    const sv = online();
+    if (sv) { selectServer(sv.id); launch({ t: 'create', mode, capacity: Number($('.st-cap').value), public: false }, map); }
+    else launch({ t: 'p2pHost', mode, capacity: Number($('.st-cap').value) }, map);
+  };
+  $('.st-friends-join').onclick = () => {
+    const code = ($('.st-fcode').value || $('.st-code').value).trim().toUpperCase();
+    if (!code) return;
+    const sv = online();
+    if (sv) { selectServer(sv.id); launch({ t: 'joinCode', code }); }
+    else launch({ t: 'p2pJoin', code });
+  };
 
   // ---------- home ----------
   $('.st-card-solo').onclick = () => { renderSolo(); go('solo'); };
@@ -164,11 +177,19 @@ export function createStartMenu({ t, store, currentMap, servers, selectServer, h
     el.textContent = text || '';
   }
   function refresh() { if (view === 'solo') renderSolo(); if (view === 'online') { renderOnline(); renderRooms(); } }
+  function openOnline() { renderOnline(); go('online'); }
+  function setJoinCode(code) {
+    const value = String(code || '').trim().toUpperCase();
+    if ($('.st-code')) $('.st-code').value = value;
+    if ($('.st-fcode')) $('.st-fcode').value = value;
+  }
   return {
     show() { root.hidden = false; document.body.classList.add('start-open'); go(view); },
     hide() { root.hidden = true; document.body.classList.remove('start-open'); clearInterval(roomsTimer); roomsTimer = 0; },
     refresh,
     notice,
+    openOnline,
+    setJoinCode,
     view() { return view; },
     back() { if (root.hidden || view === 'home') return false; go('home'); return true; },
   };
