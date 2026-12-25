@@ -952,7 +952,7 @@ function closeChat(send) {
   if (send && text) handleChatText(text);
   if (!isTouch) lockPointer();
 }
-const ADMIN_COMMANDS = ['setrole', 'adminlogin', 'whoami', 'heal', 'sethealth', 'giveweapon', 'givemoney', 'kick', 'ban', 'announce', 'teleport'];
+const ADMIN_COMMANDS = ['setrole', 'adminlogin', 'whoami', 'heal', 'sethealth', 'giveweapon', 'givearmor', 'giveall', 'givemoney', 'kick', 'ban', 'unban', 'bans', 'announce', 'teleport'];
 function handleChatText(text) {
   if (text.startsWith('/')) {
     const [cmd, name, ...rest] = text.slice(1).split(' ');
@@ -1767,6 +1767,7 @@ function onMessage(m) {
       showProfile();
       break;
     case 'lobby': onLobby(m); break;
+    case 'bans': adminBans = Array.isArray(m.list) ? m.list : []; renderAdminBans(); break;
     case 'role':
       myRole = m.role;
       $('admin-btn').classList.toggle('hidden', ROLE_RANK[myRole] < 1);
@@ -2790,9 +2791,42 @@ function engineTick(dt){if(!actx)return;if(!me.vehicle){if(engine){stopEngine(en
 // Convenience UI for staff. It only sends the same requests as the chat commands;
 // every permission and limit is enforced by the server.
 const PANEL_ACTIONS = [
-  { cmd: 'heal', min: 2 }, { cmd: 'giveweapon', min: 2, arg: 'rifle' }, { cmd: 'teleport', min: 2, arg: '1' },
+  { cmd: 'gift', min: 2, menu: true }, { cmd: 'teleport', min: 2, arg: '1' },
   { cmd: 'kick', min: 1, confirm: true }, { cmd: 'ban', min: 2, confirm: true, needsReason: true },
 ];
+// Gift menu: full health, full shield, all weapons, or one weapon. The server checks the role and caps every value.
+const GIFT_WEAPONS = ['rifle', 'm4', 'm16', 'smg', 'shotgun', 'sniper', 'pistol', 'knife', 'bat', 'baton', 'rpg'];
+function giftMenu(p, anchor) {
+  document.querySelector('.admin-gift')?.remove();
+  const box = document.createElement('div'); box.className = 'admin-gift';
+  const add = (label, cmd, args) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+    b.addEventListener('click', () => { net({ t: 'admin', cmd, args: [p.name, ...args] }); box.remove(); }); box.appendChild(b); };
+  add(t('admin.gift.hp'), 'heal', ['100']);
+  add(t('admin.gift.armor'), 'givearmor', []);
+  add(t('admin.gift.all'), 'giveall', []);
+  for (const w of GIFT_WEAPONS) add('🔫 ' + t('weapon.' + w), 'giveweapon', [w]);
+  anchor.after(box);
+}
+// Banned players, server-wide (every room). Admins and owners can lift a ban here.
+let adminBans = [];
+function renderAdminBans() {
+  const wrap = $('admin-bans'); if (!wrap) return;
+  wrap.classList.toggle('hidden', ROLE_RANK[myRole] < 2);
+  const list = wrap.querySelector('.list'); list.replaceChildren();
+  const rows = adminBans.filter((b) => b.type === 'ban');
+  if (!rows.length) { const e = document.createElement('p'); e.className = 'muted'; e.textContent = t('admin.noBans'); list.appendChild(e); return; }
+  for (const b of rows) {
+    const row = document.createElement('div'); row.className = 'admin-row';
+    const name = document.createElement('b'); name.textContent = b.name || '?';
+    const info = document.createElement('small');
+    info.textContent = (b.reason ? b.reason + ' · ' : '') + (b.until ? t('admin.until', { when: new Date(b.until).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) }) : t('admin.forever'));
+    name.append(' ', info);
+    const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = t('admin.act.unban');
+    btn.addEventListener('click', () => net({ t: 'admin', cmd: 'unban', args: [b.id] }));
+    const acts = document.createElement('div'); acts.appendChild(btn);
+    row.append(name, acts); list.appendChild(row);
+  }
+}
 function renderAdminPanel() {
   $('owner-settings').classList.toggle('hidden',myRole!=='Owner');
   const list = $('admin-list');
@@ -2808,7 +2842,7 @@ function renderAdminPanel() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.textContent = t('admin.act.' + a.cmd);
-      btn.addEventListener('click', () => (a.confirm ? askConfirm(a, p) : net({ t: 'admin', cmd: a.cmd, args: [p.name, a.arg].filter(Boolean) })));
+      btn.addEventListener('click', () => (a.menu ? giftMenu(p, row) : a.confirm ? askConfirm(a, p) : net({ t: 'admin', cmd: a.cmd, args: [p.name, a.arg].filter(Boolean) })));
       actions.appendChild(btn);
     }
     row.append(name, actions);
@@ -2833,7 +2867,7 @@ function toggleAdminPanel(open = $('admin-panel').classList.contains('hidden')) 
   if (ROLE_RANK[myRole] < 1) return;
   $('admin-panel').classList.toggle('hidden', !open);
   $('pause').classList.add('hidden');
-  if (open) { if (document.pointerLockElement) document.exitPointerLock(); renderAdminPanel(); $('admin-search').focus(); }
+  if (open) { if (document.pointerLockElement) document.exitPointerLock(); renderAdminPanel(); renderAdminBans(); if (ROLE_RANK[myRole] >= 2) net({ t: 'admin', cmd: 'bans', args: [] }); $('admin-search').focus(); }
   else if (!isTouch) lockPointer();
 }
 $('admin-btn').addEventListener('click', () => toggleAdminPanel());

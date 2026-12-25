@@ -26,6 +26,10 @@ const COMMANDS = {
   giveweapon: { role: 'Admin', usage: `/giveweapon <player> <${Object.keys(WEAPONS).join('|')}>` },
   teleport: { role: 'Admin', usage: '/teleport <player> <spawn 1-12 | player>' },
   ban: { role: 'Admin', usage: '/ban <player> [minutes] <reason>' },
+  unban: { role: 'Admin', usage: '/unban <player | ban id>' },
+  bans: { role: 'Admin', usage: '/bans' },
+  givearmor: { role: 'Admin', usage: '/givearmor <player> [1-200]' },
+  giveall: { role: 'Admin', usage: '/giveall <player>' },
   givemoney: { role: 'Owner', usage: '/givemoney <player> <1-10000>' },
 };
 
@@ -166,6 +170,25 @@ export function createAdmin({ dataDir, rooms, sessions, economy, env = process.e
     return bans.find((b) => b.type === 'ban' && matches(b, sess)) || null;
   }
   function activeMute(sess) { return bans.find((b) => b.type === 'mute' && live(b) && matches(b, sess)) || null; }
+  // Live bans and mutes for staff screens. The IP is never sent whole.
+  const liveBans = () => bans.filter((b) => live(b)).map(({ ip, ...b }) => ({ ...b, ip: ip ? ip.replace(/\.\d+$/, '.*') : null }));
+  // Lift a ban or mute by id. Bans are server-wide (every room), and the change is saved to disk and Firestore,
+  // so the player can join any room at once and a restart does not bring the ban back.
+  function liftBan(sess, b) {
+    bans = bans.filter((x) => x !== b); saveBans();
+    if (b.type === 'mute') for (const s of sessions) if (matches(b, s)) { const p = s.conn?.player?.(); if (p) p.mutedUntil = 0; }
+    audit(sess, 'un' + b.type, b.name || b.email || b.ip, null, 'ok');
+  }
+  // Gifts from staff: health, shield (vest points), one weapon or every weapon. Returns false if the player cannot take it.
+  const GIFT_WEAPONS = Object.keys(WEAPONS).filter((w) => w !== 'unarmed');
+  function gift(game, player, kind, n, w) {
+    if (!game?.admin || !player) return false;
+    if (kind === 'hp') return game.admin.heal(player, Math.max(1, Math.min(PLAYER.maxHp, n || PLAYER.maxHp)));
+    if (kind === 'armor') return game.admin.giveArmor(player, Math.max(1, Math.min(PLAYER.maxArmor, n || PLAYER.maxArmor)));
+    if (kind === 'weapon') return GIFT_WEAPONS.includes(w) && game.admin.giveWeapon(player, w);
+    if (kind === 'all') { let ok = false; for (const x of GIFT_WEAPONS) ok = game.admin.giveWeapon(player, x) || ok; return ok; }
+    return false;
+  }
 
   // Operator login with the secret ADMIN_CODE (for servers without Google sign-in)
   // Wrong codes are counted per IP and for the whole server (a new connection does not reset the count)
@@ -227,6 +250,18 @@ export function createAdmin({ dataDir, rooms, sessions, economy, env = process.e
       return done('*', text);
     }
 
+    if (cmd === 'bans') { sess.send({ t: 'bans', list: liveBans() }); return; }
+    if (cmd === 'unban') {
+      const q = String(args[0] || '').toLowerCase();
+      if (!q) return bad();
+      const b = bans.find((x) => live(x) && x.id === args[0]) || bans.find((x) => live(x) && x.type === 'ban' && String(x.name || '').toLowerCase() === q);
+      if (!b) return fail(args[0]);
+      liftBan(sess, b);
+      reply(sess, 'admin.ok', { actionKey: 'admin.act.unban', target: b.name || b.email || '?' });
+      sess.send({ t: 'bans', list: liveBans() });
+      return;
+    }
+
     const name = args[0];
     const target = findTarget(sess, name);
     if (!name) return bad();
@@ -249,6 +284,13 @@ export function createAdmin({ dataDir, rooms, sessions, economy, env = process.e
         if (!WEAPONS[w]) return bad();
         return game.admin.giveWeapon(target, w) ? done(target.name, w) : fail(target.name, w);
       }
+      case 'givearmor': {
+        const n = args[1] === undefined ? PLAYER.maxArmor : Number(args[1]);
+        if (!Number.isInteger(n) || n < 1 || n > PLAYER.maxArmor) return bad();
+        return gift(game, target, 'armor', n) ? done(target.name, n) : fail(target.name, n);
+      }
+      case 'giveall':
+        return gift(game, target, 'all') ? done(target.name, 'all') : fail(target.name, 'all');
       case 'teleport': {
         const dest = /^\d+$/.test(args[1] || '') ? MAP.spawns[Number(args[1]) - 1] : game.admin.find(args[1])?.p;
         if (!dest) return bad();
@@ -325,7 +367,7 @@ export function createAdmin({ dataDir, rooms, sessions, economy, env = process.e
     sess.adminTimes = (sess.adminTimes || []).filter((t) => Date.now() - t < 10000);
     if (m.a !== 'list' && sess.adminTimes.length >= 20) return say(false, 'admin.rate');
     if (m.a !== 'list') sess.adminTimes.push(Date.now());
-    if (m.a === 'list') return sess.send({ t: 'panel', ok: true, list: playersOnline(sess), bans: bans.filter((b) => live(b)).map(({ ip, ...b }) => ({ ...b, ip: ip ? ip.replace(/\.\d+$/, '.*') : null })), role: sess.role, rooms: rooms.size });
+    if (m.a === 'list') return sess.send({ t: 'panel', ok: true, list: playersOnline(sess), bans: liveBans(), weapons: GIFT_WEAPONS, maxHp: PLAYER.maxHp, maxArmor: PLAYER.maxArmor, role: sess.role, rooms: rooms.size });
     if (m.a === 'staff') {
       if (rank(sess.role) < 3) return say(false, 'admin.denied');
       const online = new Set([...sessions].filter((s) => s.user).map((s) => String(s.user.email).toLowerCase()));
@@ -364,12 +406,19 @@ export function createAdmin({ dataDir, rooms, sessions, economy, env = process.e
     if (m.a === 'unban') {
       const b = bans.find((x) => x.id === m.id);
       if (!b || (b.type === 'ban' && rank(sess.role) < 2)) return say(false, 'admin.denied');
-      bans = bans.filter((x) => x !== b); saveBans();
-      audit(sess, 'un' + b.type, b.name || b.email || b.ip, null, 'ok'); return say(true, 'panel.done');
+      liftBan(sess, b); return say(true, 'panel.done');
     }
     const victim = bySid(m.sid);
     if (!victim) return say(false, 'admin.noTarget');
     const vName = victim.conn?.player?.()?.name || '?';
+    // Gifts work on anyone, staff included (it only helps them). Admins and owners only.
+    if (m.a === 'gift') {
+      if (rank(sess.role) < 2) return say(false, 'admin.denied');
+      const kind = String(m.kind || ''), n = Number(m.n) || 0, w = String(m.w || '');
+      const ok = gift(victim.room?.game, victim.conn?.player?.(), kind, n, w);
+      audit(sess, 'gift', vName, kind === 'weapon' ? w : (n ? `${kind} ${n}` : kind), ok ? 'ok' : 'failed');
+      return ok ? say(true, 'panel.done') : say(false, 'panel.giftFail');
+    }
     if (rank(victim.role) >= rank(sess.role)) { audit(sess, m.a, vName, null, 'denied-rank'); return say(false, 'admin.denied'); }
     const reason = filterChat(String(m.reason || '').slice(0, 120)).text || '-';
     const by = sess.user?.email || 'admin-code';

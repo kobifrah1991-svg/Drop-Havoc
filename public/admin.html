@@ -40,7 +40,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 </head>
 <body>
 <h1>ניהול שרת · <span>דרופ האבוק</span></h1>
-<p class="sub">חסימה, השתקה, הוצאה ואזהרה של שחקנים שמפריעים, מקללים או לא מתנהגים כמו שצריך.</p>
+<p class="sub">חסימה וביטול חסימה, השתקה, הוצאה, אזהרה ומתנות (חיים, מגן ונשקים) לשחקנים.</p>
 
 <section class="card" id="login">
   <h2 style="margin-top:0;font-size:18px">כניסה</h2>
@@ -64,7 +64,7 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   </div>
   <p class="msg" id="msg"></p>
   <div class="card" data-pane="players"><div class="wrap"><table><thead><tr><th>שחקן</th><th>חדר</th><th>הריגות</th><th>פינג</th><th>מצב</th><th>פעולות</th></tr></thead><tbody id="players"></tbody></table></div><p class="muted" id="empty"></p></div>
-  <div class="card hidden" data-pane="bans"><div class="wrap"><table><thead><tr><th>סוג</th><th>שחקן</th><th>סיבה</th><th>עד</th><th>על ידי</th><th></th></tr></thead><tbody id="bans"></tbody></table></div></div>
+  <div class="card hidden" data-pane="bans"><p class="muted" style="margin-top:0">חסימה חלה על כל החדרים בשרת. "ביטול חסימה" מחזיר את השחקן מיד, וזה נשמר גם אחרי הפעלה מחדש של השרת.</p><div class="wrap"><table><thead><tr><th></th><th>שחקן</th><th>סוג</th><th>סיבה</th><th>עד</th><th>על ידי</th></tr></thead><tbody id="bans"></tbody></table></div><p class="muted" id="bans-empty"></p></div>
   <div class="card hidden" data-pane="log"><div class="wrap"><table><thead><tr><th>זמן</th><th>מי</th><th>פעולה</th><th>על מי</th><th>פרטים</th><th>תוצאה</th></tr></thead><tbody id="log"></tbody></table></div></div>
   <div class="card hidden" data-pane="staff">
     <p class="muted" style="margin-top:0">מוסיפים מנהל לפי המייל שלו, או לפי שם השחקן אם הוא מחובר עכשיו למשחק עם Google.<br>
@@ -84,6 +84,13 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   <input id="reason" maxlength="120" placeholder="או כתבו סיבה אחרת" style="width:100%;margin-top:8px">
   <div id="dur-wrap"><p class="muted" style="margin:12px 0 6px">לכמה זמן:</p><div class="chips" id="durs"></div></div>
   <div class="row" style="margin-top:16px;justify-content:flex-start"><button class="red" id="act-go">אישור</button><button id="act-cancel">ביטול</button></div>
+</dialog>
+
+<dialog id="gift">
+  <h3 id="gift-title" style="margin-top:0"></h3>
+  <p class="muted" style="margin:0 0 8px">המתנה נכנסת מיד, בכל חדר שהשחקן נמצא בו. השחקן צריך להיות בתוך משחק (לא בלובי).</p>
+  <div class="chips" id="gift-opts"></div>
+  <div class="row" style="margin-top:16px;justify-content:flex-start"><button id="gift-cancel">סגירה</button></div>
 </dialog>
 
 <script type="module" src="admin-panel.js"></script>

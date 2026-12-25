@@ -14,7 +14,10 @@ const ACTS = { warn: 'אזהרה', mute: 'השתקת צ\'אט', kick: 'הוצא�
 const TEXT = { 'panel.welcome': 'נכנסת בהצלחה', 'panel.notStaff': 'החשבון הזה אינו מנהל', 'panel.badLogin': 'הכניסה נכשלה', 'admin.loginFail': 'קוד שגוי', 'admin.denied': 'אין לך הרשאה לפעולה הזו',
   'admin.noTarget': 'השחקן כבר לא מחובר', 'admin.rate': 'יותר מדי פעולות, חכו כמה שניות', 'panel.done': 'בוצע', 'admin.unknown': 'פעולה לא מוכרת', 'admin.badArgs': 'חסר טקסט',
   'panel.badEmail': 'כתובת מייל לא תקינה', 'panel.locked': 'אי אפשר לשנות את המנהלים הראשיים או להוריד את עצמך', 'panel.noPlayer': 'אין שחקן מחובר בשם הזה. אפשר להוסיף לפי מייל.',
-  'panel.needsGoogle': 'השחקן הזה מחובר כאורח. הוא צריך להתחבר עם Google, או שתוסיפו אותו לפי המייל.' };
+  'panel.needsGoogle': 'השחקן הזה מחובר כאורח. הוא צריך להתחבר עם Google, או שתוסיפו אותו לפי המייל.',
+  'panel.giftFail': 'אי אפשר לתת את המתנה עכשיו: השחקן לא במשחק (בלובי או מת), או שכבר יש לו את זה מלא.' };
+const WEAPON_HE = { rifle: 'רובה סער', m4: 'M4', m16: 'M16', smg: 'תת-מקלע', shotgun: 'שוטגאן', sniper: 'צלף', pistol: 'אקדח', knife: 'סכין', bat: 'מחבט בייסבול', baton: 'אלה', rpg: 'RPG' };
+let weapons = Object.keys(WEAPON_HE);
 const ROLE_HE = { Player: 'שחקן', Moderator: 'מנחה', Admin: 'אדמין', Owner: 'בעלים' };
 
 let ws = null, role = null, timer = 0;
@@ -79,6 +82,7 @@ $('say-go').onclick = () => { const text = $('say-text').value.trim(); if (text)
 const fmtUntil = (u) => (u ? new Date(u).toLocaleString('he-IL', { dateStyle: 'short', timeStyle: 'short' }) : 'לתמיד');
 function cell(tr, text) { const td = document.createElement('td'); td.textContent = text; tr.appendChild(td); return td; }
 function render(m) {
+  if (Array.isArray(m.weapons)) weapons = m.weapons;
   $('stats').textContent = `${m.list.length} שחקנים מחוברים · ${m.rooms} חדרים`;
   const body = $('players'); body.replaceChildren();
   for (const p of m.list) {
@@ -94,6 +98,10 @@ function render(m) {
       b.onclick = () => { $('staff-who').value = p.signedIn ? p.name : ''; document.querySelector('[data-tab=staff]').click(); if (!p.signedIn) msg(TEXT['panel.needsGoogle'], 'err'); };
       acts.appendChild(b);
     }
+    if (role === 'Admin' || role === 'Owner') {
+      const g = document.createElement('button'); g.textContent = '🎁 מתנה'; g.className = 'green';
+      g.onclick = () => openGift(p); acts.appendChild(g);
+    }
     for (const [a, label] of Object.entries(ACTS)) {
       if (a === 'ban' && role === 'Moderator') continue;
       const b = document.createElement('button'); b.textContent = label; b.className = a === 'ban' ? 'red' : a === 'kick' ? 'blue' : '';
@@ -103,12 +111,14 @@ function render(m) {
     body.appendChild(tr);
   }
   $('empty').textContent = m.list.length ? '' : 'אין כרגע שחקנים מחוברים.';
+  $('bans-empty').textContent = m.bans.length ? '' : 'אין כרגע שחקנים חסומים או מושתקים.';
   const bans = $('bans'); bans.replaceChildren();
   for (const b of m.bans) {
     const tr = document.createElement('tr');
-    cell(tr, b.type === 'ban' ? 'חסימה' : 'השתקה'); cell(tr, b.name || b.email || b.ip || '—'); cell(tr, b.reason); cell(tr, fmtUntil(b.until)); cell(tr, b.by);
+    // The button comes first so it is visible on a phone without scrolling sideways
     const btn = document.createElement('button'); btn.className = 'green'; btn.textContent = b.type === 'ban' ? 'ביטול חסימה' : 'ביטול השתקה';
     btn.onclick = () => send({ t: 'panel', a: 'unban', id: b.id }); cell(tr, '').appendChild(btn);
+    cell(tr, b.name || b.email || b.ip || '—'); cell(tr, b.type === 'ban' ? 'חסימה' : 'השתקה'); cell(tr, b.reason); cell(tr, fmtUntil(b.until)); cell(tr, b.by);
     bans.appendChild(tr);
   }
 }
@@ -158,3 +168,18 @@ function renderStaff(list) {
     body.appendChild(tr);
   }
 }
+
+// ---- gifts (admins and owners): health, shield, one weapon or all weapons ----
+let giftTo = null;
+function openGift(p) {
+  giftTo = p.sid; $('gift-title').textContent = `🎁 מתנה ל־${p.name}`;
+  const box = $('gift-opts'); box.replaceChildren();
+  const add = (label, m) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label;
+    b.onclick = () => { send({ t: 'panel', a: 'gift', sid: giftTo, ...m }); $('gift').close(); }; box.appendChild(b); };
+  add('❤️ חיים מלאים', { kind: 'hp' });
+  add('🛡️ מגן מלא', { kind: 'armor' });
+  add('🔫 כל הנשקים', { kind: 'all' });
+  for (const w of weapons) add('🔫 ' + (WEAPON_HE[w] || w), { kind: 'weapon', w });
+  $('gift').showModal();
+}
+$('gift-cancel').onclick = () => $('gift').close();

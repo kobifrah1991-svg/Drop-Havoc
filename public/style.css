@@ -246,6 +246,11 @@ body.touch #voice-hud { top: calc(148px + env(safe-area-inset-top, 0px)) !import
 .admin-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,.3); flex-wrap: wrap; }
 .admin-row div { display: flex; gap: 6px; flex-wrap: wrap; }
 .admin-row button { border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.08); color: var(--text); border-radius: 8px; padding: 4px 10px; font-size: 13px; }
+.admin-gift { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; border-radius: 10px; background: rgba(40,90,60,.35); }
+.admin-gift button { border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.1); color: var(--text); border-radius: 8px; padding: 6px 10px; font-size: 13px; min-height: 34px; }
+#admin-bans h3 { margin: 10px 0 6px; font-size: 15px; }
+#admin-bans .list { display: flex; flex-direction: column; gap: 6px; max-height: 30vh; overflow-y: auto; }
+#admin-bans small { opacity: .7; font-weight: 400; }
 #admin-confirm { position: fixed; z-index: 26; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(380px, calc(100% - 32px)); background: var(--panel); border: 1px solid #ff1744; border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
 #admin-confirm .yes { flex: 1; padding: 10px; border: 0; border-radius: 10px; background: #ff1744; color: #fff; font-weight: 700; }
 
