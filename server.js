@@ -1,7 +1,9 @@
 // Drop Havoc game server: static files + WebSocket transport around shared/game.js.
 import { verifyFirebaseToken } from './firebase-auth.js';
 import { createAccountDeletion } from './account-delete.js';
+import { createSignInHandoff } from './shared/signin-handoff.js';
 import { guardCall, requestPath } from './http-guard.js';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +33,53 @@ const ROOM_SIZE = PLAYER_LIMIT;
 
 // ---------- static files ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.glb': 'model/gltf-binary', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.hdr': 'application/octet-stream', '.json': 'application/json' };
+// Android sign-in: the browser deposits a verified Firebase token under a challenge (sha256 of a
+// verifier that never leaves the app). The app claims it once. Tokens are not accepted from a link.
+const signInHandoff = createSignInHandoff({
+  verify: (token) => verifyFirebaseToken(token, FIREBASE_PROJECT),
+  challengeOf: (verifier) => crypto.createHash('sha256').update(verifier).digest('base64url'),
+});
+const authHits = new Map();
+function authLimited(ip, kind, max, windowMs) {
+  const now = Date.now();
+  const key = kind + '\n' + ip;
+  let bucket = authHits.get(key);
+  if (!bucket || now - bucket.start >= windowMs) bucket = { start: now, n: 0 };
+  bucket.n += 1;
+  authHits.set(key, bucket);
+  if (authHits.size > 4000) for (const [k, v] of authHits) if (now - v.start >= windowMs) authHits.delete(k);
+  return bucket.n > max;
+}
+function authCors(res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+}
+function sendAuth(res, status, obj) {
+  authCors(res);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(obj));
+}
+async function handleAuthPost(req, res, url) {
+  const ip = clientIp(req) || '0';
+  if (url === '/auth/handoff' && authLimited(ip, 'handoff', 30, 600000)) { sendAuth(res, 429, { ok: false, error: 'busy' }); return; }
+  if (url === '/auth/claim' && authLimited(ip, 'claim', 300, 60000)) { sendAuth(res, 429, { ok: false, error: 'busy' }); return; }
+  let fields;
+  try {
+    const text = await readBody(req, 12000);
+    const ct = String(req.headers['content-type'] || '');
+    fields = ct.includes('application/json') ? JSON.parse(text) : Object.fromEntries(new URLSearchParams(text));
+  } catch { sendAuth(res, 400, { ok: false, error: 'body' }); return; }
+  if (!fields || typeof fields !== 'object') { sendAuth(res, 400, { ok: false, error: 'body' }); return; }
+  const result = url === '/auth/handoff'
+    ? await signInHandoff.deposit({ state: fields.state, idToken: fields.idToken, refreshToken: fields.refreshToken })
+    : signInHandoff.claim({ verifier: fields.verifier });
+  const payload = { ok: !!result.ok, error: result.error || undefined };
+  if (result.ok && url === '/auth/claim') { payload.idToken = result.idToken; payload.refreshToken = result.refreshToken || ''; }
+  sendAuth(res, result.status, payload);
+}
 const DELETE_HEADERS = {
   'Content-Type': 'application/json; charset=utf-8',
   'Access-Control-Allow-Origin': '*',
@@ -73,6 +122,18 @@ function handleRequest(req, res) {
   const url = requestPath(req.url);
   if (url == null) { res.writeHead(400); res.end('bad request'); return; }
   if (url === '/account/delete') return handleAccountDelete(req, res);
+  if ((req.method === 'OPTIONS') && (url === '/auth/handoff' || url === '/auth/claim')) { authCors(res); res.writeHead(204); res.end(); return; }
+  if (req.method === 'POST' && (url === '/auth/handoff' || url === '/auth/claim')) return handleAuthPost(req, res, url);
+  // Browsers ask for these on every view even when the page names an icon. Serve the app icon so the first load is not a 404.
+  if (url === '/favicon.ico' || url === '/apple-touch-icon.png' || url === '/apple-touch-icon-precomposed.png') {
+    const icon = path.join(ROOT, 'public', 'img', 'drop-havoc-app-icon.png');
+    fs.readFile(icon, (err, data) => {
+      if (err || res.writableEnded) { if (!res.headersSent) { res.writeHead(404); res.end('not found'); } return; }
+      res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' });
+      res.end(data);
+    });
+    return;
+  }
   if (url === '/rooms') {
     res.writeHead(200,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*','Cache-Control':'no-store'});
     // Public room list is counts only. Nicknames are not published.

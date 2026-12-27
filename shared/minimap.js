@@ -5,6 +5,12 @@ export function minimapVisible(s) { // s: {inMatch, paused, alive, parachuting, 
   if (!s || !s.inMatch || s.paused || s.hidden) return false;
   return !!(s.alive || s.parachuting || s.spectating);
 }
+// The 🗺 button is an in-match control. The gate, start flow, team lobby, end screen and any open modal keep it hidden.
+export function minimapToggleOn(s) {
+  if (!s || !s.inMatch || s.paused) return false;
+  if (s.gated || s.menu || s.start || s.lobby || s.end || s.overlay) return false;
+  return true;
+}
 export function mapBounds(map) { return (map && (map.bounds || map.boxes?.bounds)) || 31; }
 export function project(B, S, x, z) { return [(x + B) / (2 * B) * S, (z + B) / (2 * B) * S]; }
 export function unproject(u, v, S, B) { return [(u / S) * 2 * B - B, (v / S) * 2 * B - B]; } // 0.16.27 map pings
