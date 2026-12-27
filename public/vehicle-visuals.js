@@ -40,11 +40,25 @@ function cheapGlass(root){root.traverse(o=>{if(!o.isMesh)return;for(const m of [
   if(m.transmission>0){m.transmission=0;m.transparent=true;m.opacity=Math.min(m.opacity??1,0.35);m.depthWrite=false;m.roughness=Math.min(m.roughness??0.1,0.1);m.metalness=0.2;}
   if(m.iridescence>0)m.iridescence=0;m.needsUpdate=true;}});return root;}
 function loadKind(kind){kind=REAL[kind]||kind;if(LOW&&HEAVY.has(kind))kind='cyberpunk';if(!kindCache.has(kind))kindCache.set(kind,Promise.all([import('three/addons/loaders/GLTFLoader.js'),import('three/addons/libs/meshopt_decoder.module.js')]).then(([{GLTFLoader},{MeshoptDecoder}])=>new Promise(r=>new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).load(window.ARENA_MODELS?.['vehicles/'+kind+'.glb']||'models/vehicles/'+kind+'.glb',g=>r(cheapGlass(g.scene)),undefined,()=>r(null)))).catch(()=>null));return kindCache.get(kind);}
-// Simple seated driver shown during the GTA-style enter/exit (door swings open, driver ducks in, door shuts).
-function makeDriver(){const g=new THREE.Group(),skin=new THREE.MeshStandardMaterial({color:0xc99a76,roughness:0.7}),shirt=new THREE.MeshStandardMaterial({color:0x2d3640,roughness:0.8});
- const torso=new THREE.Mesh(new THREE.BoxGeometry(0.44,0.6,0.26),shirt);torso.position.y=0.95;g.add(torso);
- const head=new THREE.Mesh(new THREE.SphereGeometry(0.13,12,10),skin);head.position.y=1.38;g.add(head);
- const legs=new THREE.Mesh(new THREE.BoxGeometry(0.4,0.7,0.24),shirt);legs.position.y=0.35;legs.name='legs';g.add(legs);return g;}
+// Seated stand-in for a car whose real character mesh is not attached (other players' cars, the duck-in).
+// Adult proportions, shared meshes. The head is named so fitSeat can un-squash it when the body ducks.
+const _drv = {};
+const drvMat = (k, p) => _drv['m' + k] || (_drv['m' + k] = new THREE.MeshStandardMaterial(p));
+const drvGeo = (k, make) => _drv['g' + k] || (_drv['g' + k] = make());
+function makeDriver(){
+ const g=new THREE.Group();
+ const skin=drvMat('skin',{color:0xc49274,roughness:0.62,metalness:0});
+ const shirt=drvMat('shirt',{color:0x3c4338,roughness:0.88,metalness:0.02});
+ const pants=drvMat('pants',{color:0x2a2e32,roughness:0.9,metalness:0.02});
+ const torso=new THREE.Mesh(drvGeo('torso',()=>new THREE.CapsuleGeometry(0.15,0.26,3,8)),shirt);
+ torso.scale.set(1.22,1,0.7);torso.position.y=1.02;g.add(torso);
+ const head=new THREE.Mesh(drvGeo('head',()=>new THREE.SphereGeometry(0.105,12,10)),skin);
+ head.name='head';head.position.y=1.4;head.scale.set(0.96,1.05,0.98);head.userData.sy=1.05;g.add(head);
+ for(const s of [-1,1]){const arm=new THREE.Mesh(drvGeo('arm',()=>new THREE.CapsuleGeometry(0.042,0.26,3,6)),shirt);arm.position.set(s*0.22,1.0,0.02);arm.rotation.z=s*0.18;g.add(arm);}
+ const legs=new THREE.Group();legs.name='legs';legs.position.y=0.78;
+ const leg=new THREE.Mesh(drvGeo('legs',()=>new THREE.CapsuleGeometry(0.08,0.36,3,7)),pants);leg.position.y=-0.26;leg.scale.set(1.55,1,0.8);legs.add(leg);g.add(legs);
+ return g;}
+function fitSeat(g,y){g.scale.y=y;const head=g.getObjectByName('head');if(head)head.scale.y=(head.userData.sy||1)/Math.max(0.25,y);}
 const SEAT=[-0.6,0.2,0.1],DOOR=[-2.1,0,0.1];
 // 0.16.4: GTA-style enter/exit with the driver's own selected character (any skin): walk up to the driver door,
 // reach for the handle, pull the door open, swing in and sit, door shuts. Exit plays it in reverse.
@@ -195,9 +209,9 @@ export function createVehicleVisuals(scene,boxes,opts={}){
   if(t>=0){const open=t<0.35?t/0.35:t<0.9?1:Math.max(0,1-(t-0.9)/0.3),ease=open*open*(3-2*open);
    for(const d of car.doors)d.rotation.y=-d.userData.side*1.15*ease;
    let k=Math.min(1,Math.max(0,(t-0.25)/0.65));if(dir<0)k=1-k;k=k*k*(3-2*k);
-   const g=car.seatGuy;g.visible=dir>0||t<0.9;g.position.set(DOOR[0]+(SEAT[0]-DOOR[0])*k,SEAT[1]*k,DOOR[2]);g.scale.y=1-0.38*k;
+   const g=car.seatGuy;g.visible=dir>0||t<0.9;g.position.set(DOOR[0]+(SEAT[0]-DOOR[0])*k,SEAT[1]*k,DOOR[2]);fitSeat(g,1-0.38*k);
    const legs=g.getObjectByName('legs');if(legs)legs.rotation.x=-1.2*k;}
-  else{car.seatGuy.visible=!!car.driver;if(car.driver){car.seatGuy.position.set(...SEAT);car.seatGuy.scale.y=0.62;const l=car.seatGuy.getObjectByName('legs');if(l)l.rotation.x=-1.2;}for(const d of car.doors)d.rotation.y=0;}}}
+  else{car.seatGuy.visible=!!car.driver;if(car.driver){car.seatGuy.position.set(...SEAT);fitSeat(car.seatGuy,0.62);const l=car.seatGuy.getObjectByName('legs');if(l)l.rotation.x=-1.2;}for(const d of car.doors)d.rotation.y=0;}}}
  function drivenBy(id){for(const c of models.values())if(c.driver===id||c.passenger===id||(c.exitT>0&&c.lastDriver===id))return true;return false;}
  function carOf(id){for(const c of models.values())if(c.driver===id||c.passenger===id)return c;return null;}
  const list=()=>[...models.values()].map(c=>({p:[c.root.position.x,0,c.root.position.z],speed:c.speed||0,yaw:c.root.rotation.y,driver:c.driver})); // for pedestrians and smashing
