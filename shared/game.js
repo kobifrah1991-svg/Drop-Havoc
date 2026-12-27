@@ -1198,6 +1198,14 @@ export function createGame(opts = {}) {
       send(p, { t: 'ammo', w, n: WEAPONS[w].mag });
       return true;
     },
+    // Admin gift: vest points (shield), capped at the normal maximum
+    giveArmor(p, n) {
+      if (!p.alive || !Number.isFinite(n) || n < 1) return false;
+      p.armor = Math.min(PLAYER.maxArmor, (p.armor || 0) + n);
+      sendBuffs(p);
+      tell(p, 'admin.gifted', {});
+      return true;
+    },
     // dest: [x, y, z]; refused if it would put the player inside a wall or off the map
     teleport(p, dest) {
       if (!p.alive || !Array.isArray(dest) || !dest.every(Number.isFinite)) return false;
