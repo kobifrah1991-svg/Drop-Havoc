@@ -135,7 +135,7 @@ const padOf=([x,z])=>[x+6.6,z-6,x+11.6,z+6];
 const carports=[]; // 0.16.49: each carport (2 posts + roof) is drawn as one group that collapses when a car hits a post
 for(const h of HOUSES){const [x0,z0,x1,z1]=padOf(h),k=carports.length;
   detail([x0,0.012,z0],[x1,0.03,z1],0xbbb4a3);
-  const posts=[];for(const [px,pz] of [[x1-0.3,z0+1],[x1-0.3,z1-1]]){add([px-0.15,0,pz-0.15],[px+0.15,2.7,pz+0.15],0x454e55);Object.assign(boxes[boxes.length-1],{breakable:true,carport:k,invisible:true});posts.push([px,pz]);}
+  const posts=[];for(const [px,pz] of [[x1-0.3,z0+1],[x1-0.3,z1-1]]){add([px-0.15,0,pz-0.15],[px+0.15,2.7,pz+0.15],0x454e55);Object.assign(boxes[boxes.length-1],{breakable:true,carport:k,post:posts.length,invisible:true});posts.push([px,pz]);}
   carports.push({posts,roof:[[x0-0.6,2.7,z0+0.4],[x1,2.85,z1-0.4]]});}
 const onPad=(x,z,m=1)=>HOUSES.some(h=>{const [x0,z0,x1,z1]=padOf(h);return x>x0-m&&x<x1+m&&z>z0-m&&z<z1+m;});
 // 0.16.51: less lawn, more city — one playground, two small fountain parks; three apartment blocks take the other plots
@@ -149,7 +149,8 @@ for(const [x,z,rare] of PARKS){
 // Street lights stand on the verge just outside the 10 m carriageway, never inside a lane or a junction.
 const onRoad=(x,z)=>CROSS.some(c=>Math.abs(x-c)<6.2||Math.abs(z-c)<6.2);
 const nearHouse=(x,z,m=7.5)=>HOUSES.some(([hx,hz])=>Math.abs(x-hx)<m&&Math.abs(z-hz)<m);
-const lamp=(x,z)=>{if(onRoad(x,z)||nearHouse(x,z)||onPad(x,z)||nearRoundabout(x,z,RB.R+3))return;add([x-0.12,0,z-0.12],[x+0.12,5,z+0.12],0x454e55);boxes[boxes.length-1].breakable=true;detail([x-0.5,4.9,z-0.4],[x+0.5,5.05,z+0.4],0xffe4a3);};
+const lamps=[];
+const lamp=(x,z)=>{if(onRoad(x,z)||nearHouse(x,z)||onPad(x,z)||nearRoundabout(x,z,RB.R+3))return;add([x-0.12,0,z-0.12],[x+0.12,5,z+0.12],0x454e55);Object.assign(boxes[boxes.length-1],{breakable:true,lamp:lamps.length});lamps.push({p:[x,0,z]});};
 for(const c of CROSS)for(let a=-95;a<=95;a+=19){lamp(c-6.6,a+9.5);lamp(c+6.6,a);}
 // ---------- 0.16.44 living street ----------
 // 2 m sidewalks (12 cm kerb) on both sides of every road, stopping at the junctions where zebra crossings are
@@ -230,20 +231,20 @@ for(const c of ROADS)for(const [a,b] of SEG)for(const sd of [-1,1]){
 }
 for(const [x,z,rare] of PARKS){
   if(rare){ // playground: swing set, slide (a real ramp you can run up), see-saw, sandbox, benches
-    playgrounds.push({p:[x,0,z]});
-    for(const dx of [-4.6,-1.4]){add([x+dx-0.07,0,z-4.75],[x+dx+0.07,2.4,z-4.45],0xc0392b);boxes[boxes.length-1].breakable=true;}
+    const pi=playgrounds.length;playgrounds.push({p:[x,0,z]});
+    for(const dx of [-4.6,-1.4]){add([x+dx-0.07,0,z-4.75],[x+dx+0.07,2.4,z-4.45],0xc0392b);Object.assign(boxes[boxes.length-1],{breakable:true,play:pi});}
     // Slide tower: four posts and a deck, matching the drawn posts (the old solid 1.2 m block was wider than the art).
-    for(const [px,pz] of [[2.55,-5.15],[3.65,-5.15],[2.55,-4.05],[3.65,-4.05]]){add([x+px-0.06,0,z+pz-0.06],[x+px+0.06,2.05,z+pz+0.06],0x9aa0a6);boxes[boxes.length-1].breakable=true;}
-    add([x+2.45,1.5,z-5.25],[x+3.75,1.65,z-3.95],0x2980b9);boxes[boxes.length-1].breakable=true;
+    for(const [px,pz] of [[2.55,-5.15],[3.65,-5.15],[2.55,-4.05],[3.65,-4.05]]){add([x+px-0.06,0,z+pz-0.06],[x+px+0.06,2.05,z+pz+0.06],0x9aa0a6);Object.assign(boxes[boxes.length-1],{breakable:true,play:pi});}
+    add([x+2.45,1.5,z-5.25],[x+3.75,1.65,z-3.95],0x2980b9);Object.assign(boxes[boxes.length-1],{breakable:true,play:pi});
     ramps.push({min:[x+3.7,0,z-5.0],max:[x+6.9,1.6,z-4.2],axis:'x',up:-1}); // the slide
     for(const [bx,bz,yaw] of [[x-5.4,z+1.6,Math.PI/2],[x+5.6,z+1.6,-Math.PI/2]])bench(bx,bz,yaw);
   }else{ // fountain with a low basin wall, and benches around it
-    fountains.push({p:[x,0,z+4.6]});
-    const fx=x,fz=z+4.6,R=1.7,fb=boxes.length;
+    const fi=fountains.length;fountains.push({p:[x,0,z+4.6]});
+    const fx=x,fz=z+4.6,R=1.7,fb=boxes.length,fkey='park:'+fx+':'+fz;
     add([fx-R,0,fz-R],[fx+R,0.55,fz-R+0.3],0xbbb4a3);add([fx-R,0,fz+R-0.3],[fx+R,0.55,fz+R],0xbbb4a3);
     add([fx-R,0,fz-R+0.3],[fx-R+0.3,0.55,fz+R-0.3],0xbbb4a3);add([fx+R-0.3,0,fz-R+0.3],[fx+R,0.55,fz+R-0.3],0xbbb4a3);
     add([fx-0.25,0,fz-0.25],[fx+0.25,1.4,fz+0.25],0xbbb4a3);
-    for(let i=fb;i<boxes.length;i++)boxes[i].breakable=true; // cars plough through the basin
+    for(let i=fb;i<boxes.length;i++)Object.assign(boxes[i],{breakable:true,deco:fkey,fountain:fi}); // cars plough through the basin; one hit drops every piece
     for(const [bx,bz,yaw] of [[fx-3.8,fz,Math.PI/2],[fx+3.8,fz,-Math.PI/2]])bench(bx,bz,yaw); // 0.16.47: ~2 m from the basin
   }
 }
@@ -334,10 +335,20 @@ for(const [x,z] of treeSpots.slice(0,36)){ // 0.16.51: 36 trees (was 54): a city
 // 0.16.1: loot chests are solid (matches chest-visuals 1.24x0.84x0.62) so players can't stand inside them.
 // Designed supply crate (img/events/supply-frenzy/crate-tile.png), drawn by city-visuals. Two of them on open lawn,
 // each 1.4 x 0.9 x 1.0 m, well clear of roads and of each other.
-for (const [x, z] of [[8, 56], [-12, -56]]) add([x - 0.7, 0, z - 0.5], [x + 0.7, 0.9, z + 0.5], 0xffb300);
-// 0.16.43: loot no longer comes from crates (items lie on the floor). These two are scenery only.
+for (const [x, z] of [[8, 56], [-12, -56]]) { add([x - 0.7, 0, z - 0.5], [x + 0.7, 0.9, z + 0.5], 0xffb300); Object.assign(boxes[boxes.length - 1], { breakable: true, crate: true }); }
+// 0.16.43: loot no longer comes from crates (items lie on the floor). The crates are scenery a car can smash.
+// Picket fences, bushes and concrete barriers on open lawn, clear of roads, sidewalks, houses and trees.
+// A car rams them: they shatter and their collision drops, so it does not stick.
+const fences=[],bushes=[],barriers=[];
+const lawn=(x,z)=>Math.abs(x)<RING-14&&Math.abs(z)<RING-14&&!ROADS.some(c=>Math.abs(x-c)<9.2||Math.abs(z-c)<9.2)&&!nearHouse(x,z,12)&&!onPad(x,z,3.5)
+  &&Math.hypot(x,z)>PLAZA.R+3&&!inDowntown(x,z,4)&&!inShop(x,z,5)&&!PARKS.some(([px,pz])=>Math.hypot(x-px,z-pz)<9)&&!apartments.some(a=>Math.abs(x-a.center[0])<10&&Math.abs(z-a.center[2])<10)&&!treeSpots.some(([tx,tz])=>Math.hypot(x-tx,z-tz)<2.4);
+const tryRun=(x,z,axis)=>{const panels=[];for(let i=0;i<5;i++){const px=x+(axis==='x'?i*1.7:0),pz=z+(axis==='z'?i*1.7:0);if(!lawn(px,pz))return false;panels.push([px,pz]);}
+  for(const [px,pz] of panels){const alongZ=axis==='z',hx=alongZ?0.08:0.85,hz=alongZ?0.85:0.08;add([px-hx,0,pz-hz],[px+hx,1.15,pz+hz],0x6b4a2e);Object.assign(boxes[boxes.length-1],{breakable:true,fence:fences.length});fences.push({p:[px,0,pz],yaw:alongZ?0:Math.PI/2});}return true;};
+for(const [x,z,axis] of [[-78,52,'x'],[64,-74,'z'],[-52,-84,'x'],[78,28,'z'],[-22,84,'x'],[84,-22,'z']])tryRun(x,z,axis);
+for(const [x,z] of [[-64,30],[70,-52],[-36,76],[52,68],[-84,-36],[28,-84],[46,-28],[-58,58]]){if(!lawn(x,z))continue;add([x-0.65,0,z-0.65],[x+0.65,1.2,z+0.65],0x2f6a32);Object.assign(boxes[boxes.length-1],{breakable:true,bush:bushes.length,invisible:true});bushes.push({p:[x,0.55,z]});}
+for(const [x,z,yaw] of [[-70,-50,0],[74,50,Math.PI/2],[-12,-86,0],[18,80,0]]){if(!lawn(x,z))continue;const alongZ=Math.abs(Math.sin(yaw))>0.5,hx=alongZ?0.28:1.15,hz=alongZ?1.15:0.28;add([x-hx,0,z-hz],[x+hx,0.86,z+hz],0x9a968c);Object.assign(boxes[boxes.length-1],{breakable:true,barrier:barriers.length});barriers.push({p:[x,0,z],yaw});}
 boxes.ramps=ramps;boxes.pads=[];boxes.decorations=props;boxes.city=true;
-boxes.street={carports,trafficLights,benches,playgrounds,fountains,roundabouts:ROUNDABOUTS,plaza:PLAZA};
+boxes.street={carports,trafficLights,benches,playgrounds,fountains,roundabouts:ROUNDABOUTS,plaza:PLAZA,lamps,bushes,fences,barriers};
 boxes.edgeBuildings=edgeBuildings;boxes.buildings=buildings; // 0.16.55 paved yards under houses and apartment blocks (client)
 boxes.bounds=B;boxes.dropBounds=RING-8; // parachutes land inside the ring, never on the edge roofs
 export const CITY={id:'city',gunshop:GUNSHOP,parkingBays,roads:CROSS,ring:RING,plaza:PLAZA,boxes,ramps,pads:[],pickups,chests,floorLoot,trafficLights,benches,playgrounds,fountains,walkways,crossings,spawns,waypoints,buildings,roundabouts:ROUNDABOUTS,edgeBuildings,bounds:B,dropBounds:RING-8};

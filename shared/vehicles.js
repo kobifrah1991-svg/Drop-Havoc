@@ -1,5 +1,6 @@
 import { collides, rayWorld, rayBox } from './physics.js';
 import { PARKING } from './city.js';
+import { wallContact, WALL_MIN_SPEED, WALL_GAP_MS, carportTarget, ensureCanopySlab } from './destruction.js';
 // 0.16.2: parked cars along the roads (0.16.44: avenues x/z = ±38), kerb-side lane, clear of intersections. [x,y,z,yaw,kind]
 // GLBs in public/models/vehicles/ (Scitedra procedural, separate doors/wheels). Sketchfab picks: see CREDITS.md.
 export const VEHICLE_KINDS=['sedan','suv','hatch','pickup','van','compact','wagon','cyberpunk','concept','goblin','cartech','carpavan'];
@@ -68,6 +69,8 @@ export const GRIP={hold:0.86,handbrake:0.25,decay:7,decayHb:1.4,hbSteer:1.7,hbBr
 export function createVehicles(map,{send,broadcast,playerById,anyCar=false,onBoom=null,selfRepair=false}){
   const solids=Object.assign([...map.boxes],{ramps:map.ramps||[]});
   const breakables=map.boxes.filter(b=>b.breakable);
+  const carportGroups=(map.boxes.street?.carports||[]).map((spec,i)=>({i,spec,posts:[],key:'',slab:false}));
+  for(const o of breakables)if(o.carport!==undefined&&carportGroups[o.carport])carportGroups[o.carport].posts[o.post??carportGroups[o.carport].posts.length]=o;
   const cars=(map.noVehicles?[]:VEHICLE_SPAWNS).map((p,i)=>({id:'car-'+i,kind:p[4],p:[p[0],0,p[2]],yaw:p[3],speed:0,driver:null,input:{f:0,s:0},lastInput:0,hp:CAR_HP.max,wrecked:false,wreckedUntil:0,home:[p[0],0,p[2],p[3]]}));
   function bounds(c,p=c.p,yaw=c.yaw){const d=c.dm||(c.dm=carDims(c.kind)),x=Math.abs(Math.cos(yaw))*d.hx+Math.abs(Math.sin(yaw))*d.hz,z=Math.abs(Math.sin(yaw))*d.hx+Math.abs(Math.cos(yaw))*d.hz;return {vehicle:true,min:[p[0]-x,0,p[2]-z],max:[p[0]+x,d.hy,p[2]+z],x:p[0],z:p[2],yaw,hx:d.hx,hz:d.hz};}
   // keep a car's broad box and its 4 collision parts (in map.boxes) in step with where it is
@@ -147,11 +150,11 @@ export function createVehicles(map,{send,broadcast,playerById,anyCar=false,onBoo
   function input(p,f,s,h=0){const c=cars.find(c=>c.driver===p.id);if(!c||!Number.isFinite(f)||!Number.isFinite(s))return;c.input={f:Math.max(-1,Math.min(1,f)),s:Math.max(-1,Math.min(1,s)),h:h?1:0};c.lastInput=Date.now();}
   function free(id){const c=cars.find(c=>c.driver===id);if(c){c.driver=null;c.input={f:0,s:0};c.speed=0;c.slip=0;}const q=cars.find(c=>c.passenger===id);if(q)q.passenger=null;}
   // Kerbs, floor slabs and painted details lower than 0.45 m are driven over; only real obstacles block.
-  let hitCar=null; // 0.16.49: the car a blocked move ran into (for pushing it)
-  function hit(b,self){hitCar=null;
+  let hitCar=null,hitSolid=null; // 0.16.49: the car a blocked move ran into (for pushing it); hitSolid is the wall, for cracks
+  function hit(b,self){hitCar=null;hitSolid=null;
     // 0.16.42: exact footprint overlap (was 9 sample points each padded by the player radius -> ~0.35 m phantom margin,
     // false bumps/crash damage and cars stopping with no visible contact). Window panes/chest colliders never block cars.
-    const S=0.04;for(const o of solids){if(o.pane||o.chest||o.vehicle||o.breakable)continue; /* street furniture, small trees: cars smash through */if(b.min[0]+S<o.max[0]&&b.max[0]-S>o.min[0]&&b.min[2]+S<o.max[2]&&b.max[2]-S>o.min[2]&&0.45<o.max[1]&&1.85>o.min[1]&&(b.hx===undefined||satBox(b.x,b.z,b.yaw,b.hx-S,b.hz-S,o)))return true;}
+    const S=0.04;for(const o of solids){if(o.pane||o.chest||o.vehicle||o.breakable)continue; /* street furniture, small trees: cars smash through */if(b.min[0]+S<o.max[0]&&b.max[0]-S>o.min[0]&&b.min[2]+S<o.max[2]&&b.max[2]-S>o.min[2]&&0.45<o.max[1]&&1.85>o.min[1]&&(b.hx===undefined||satBox(b.x,b.z,b.yaw,b.hx-S,b.hz-S,o))){hitSolid=o;return true;}}
     for(const r of solids.ramps||[]){const cx=(b.min[0]+b.max[0])/2,cz=(b.min[2]+b.max[2])/2,hx=(b.max[0]-b.min[0])/2,hz=(b.max[2]-b.min[2])/2,rad=Math.min(hx,hz);if(collides(cx,0.45,cz,Object.assign([],{ramps:[r]}),1.4,rad))return true;}
     for(const other of cars)if(other!==self&&b.min[0]<other.box.max[0]&&b.max[0]>other.box.min[0]&&b.min[2]<other.box.max[2]&&b.max[2]>other.box.min[2]&&(b.hx===undefined||satCars(b,other.box))){hitCar=other;return true;}
     return false;
@@ -229,6 +232,7 @@ export function createVehicles(map,{send,broadcast,playerById,anyCar=false,onBoo
           // A slow nose-to-tail contact used to park both cars inside each other. Nudge the other one aside.
           if(!slid&&other&&!other.wrecked){const dir=Math.sign(c.speed||control.f||1)||1,fx=-Math.sin(c.yaw)*dir,fz=-Math.cos(c.yaw)*dir;other.push=[(other.push?.[0]||0)+fx*1.6,(other.push?.[1]||0)+fz*1.6];}
           const imp=c.speed;if(slid)c.speed*=0.92;else c.speed=0;c.slip=0;
+          if(hitSolid&&Math.abs(imp)>=WALL_MIN_SPEED&&now-(c.wallAt||0)>WALL_GAP_MS){const w=wallContact(c,hitSolid,imp);if(w){c.wallAt=now;broadcast({t:'wallHit',at:w.at,n:w.n,s:Math.round(w.speed)});}}
           if(Math.abs(imp)>4&&now-(c.hitMsgAt||0)>400){c.hitMsgAt=now;const s2=Math.sign(imp)||1,hx=c.p[0]-Math.sin(c.yaw)*c.dm.hz*s2,hz=c.p[2]-Math.cos(c.yaw)*c.dm.hz*s2;broadcast({t:'carHit',hits:[[c.id,hx,hz,Math.abs(imp)*(slid?0.5:1)]]});}
           if(now-(c.lastBump||0)>CAR_HP.bumpMs){const dmg=crashDamage(slid?imp*0.5:imp);if(dmg){c.lastBump=now;
             for(const o of cars)if(o!==c&&!o.wrecked&&touching(c,o)&&now-(o.lastBump||0)>CAR_HP.bumpMs){o.lastBump=now;damage(o.id,Math.round(dmg*0.8));}
@@ -247,6 +251,9 @@ export function createVehicles(map,{send,broadcast,playerById,anyCar=false,onBoo
       p.p=[c.p[0],0,c.p[2]];p.yaw=c.yaw;
     }
     if(fell.length)broadcast({t:'propsDown',pts:fell.map(([x,z])=>[Math.round(x*100)/100,Math.round(z*100)/100])});
+    // Covered parking: a broken post sags the roof; both posts down and the canopy falls, leaving a low slab.
+    for(const g of carportGroups){if(!g.posts.length)continue;const down=g.posts.map(p=>!!p&&(p.hitUntil||0)>now);const key=down.map(d=>d?'1':'0').join('');if(key===g.key)continue;
+      const first=g.key==='';g.key=key;const pose=carportTarget(g.spec,down);if(!!pose.slab!==g.slab){ensureCanopySlab(map.boxes,g.spec,g.i,down);g.slab=!!pose.slab;}if(first&&pose.phase==='stand')continue;broadcast({t:'canopy',i:g.i,down,phase:pose.phase});}
   }
   function unstuckCar(c,f){
     const B=map.bounds-3,F=[-Math.sin(c.yaw),-Math.cos(c.yaw)],L=[-Math.cos(c.yaw),Math.sin(c.yaw)],dir=f<0?-1:1;

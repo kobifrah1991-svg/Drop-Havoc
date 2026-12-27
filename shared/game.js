@@ -307,7 +307,7 @@ export function createGame(opts = {}) {
       const cv = civilians.ray(o, d, best); // a passer-by in the line of fire
       if (cv && cv.t < best) { best = cv.t; hitT = null; head = cv.head; if (!w.blast) civHits.push([cv.c, Math.round(damageAt(w, cv.t, cv.head) * power)]); }
       if (!hitT && !cv && !w.blast) { const ch = vehicles.rayCar(o, d, best + 0.02, shooter.vehicle); if (ch) carDmg.set(ch.id, (carDmg.get(ch.id) || 0) + Math.round(damageAt(w, ch.t, false) * power)); }
-      ends.push([o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best, hitT ? 1 : 0]);
+      ends.push([o[0] + d[0] * best, o[1] + d[1] * best, o[2] + d[2] * best, (hitT || cv) ? 1 : 0]);
       if (hitT) {
         const e = dmgBy.get(hitT) || { dmg: 0, head: false, at: null };
         e.dmg += Math.round(damageAt(w, best, head) * power);
@@ -317,7 +317,13 @@ export function createGame(opts = {}) {
       }
     }
     broadcast({ t: 'shot', id: shooter.id, w: wKey, o, ends }, shooter);
-    for (const [c, dmg] of civHits) civilians.hit(c, dmg, o);
+    let civDmg = 0, civKill = false, civAt = null;
+    for (const [c, dmg] of civHits) {
+      const alive = c.alive && c.hp > 0;
+      civilians.hit(c, dmg, o);
+      civDmg += dmg; civAt = [c.p[0], c.p[1] + 1, c.p[2]]; if (alive && c.hp <= 0) civKill = true;
+    }
+    if (civDmg && !shooter.bot) send(shooter, { t: 'hit', target: 'civ', dmg: civDmg, head: false, kill: civKill, at: civAt, w: 'civ' });
     civilians.scare(o); // gunfire: people nearby panic and run
     if (w.blast) {
       // Rocket: explode where it hit; everyone (enemies) in the radius takes damage, less towards the edge
@@ -442,7 +448,7 @@ export function createGame(opts = {}) {
     target.hp -= dmg;
     target.lastHurt = Date.now();
     const kill = target.hp <= 0;
-    send(attacker, { t: 'hit', target: target.id, dmg, head, kill, at, backstab });
+    send(attacker, { t: 'hit', target: target.id, dmg, head, kill, at, backstab, w: wKey });
     send(target, { t: 'hurt', by: attacker.id, hp: Math.max(0, target.hp), armor: Math.round(target.armor), from: attacker.p });
     if (target.bot && target.ai) { target.ai.target = attacker.id; target.ai.seenAt = Date.now(); }
     if (kill) onKill(attacker, target, wKey, head, backstab);

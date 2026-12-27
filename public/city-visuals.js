@@ -2,13 +2,31 @@ import { surfaceMaterial } from './surface-materials.js';
 import * as THREE from 'three';
 import { buildTrees } from './nature.js';
 import { buildStreet } from './street-visuals.js';
+import { carportTarget } from './shared/destruction.js';
 // One draw call per material rather than one per wall: suitable for the larger district.
 const CARPORTS=[];
-// 0.16.49: posts fall over away from the car; the roof drops on the post side and leans down to the ground
-export function knockCarport(i,dirX,dirZ,upright=false){const c=CARPORTS[i];if(!c)return false;
-  if(upright){for(const p of c.posts){p.rotation.set(0,0,0);p.position.y=1.35;}c.roof.rotation.set(0,0,0);c.roof.position.set(0,c.roofY,0);return true;}
-  const l=Math.hypot(dirX,dirZ)||1;for(const p of c.posts){p.rotation.set(dirZ/l*1.35,0,-dirX/l*1.35);p.position.y=0.25;}
-  c.roof.position.set(c.postX*0.35,1.1,0);c.roof.rotation.set(0,0.08,Math.sign(c.postX||1)*-0.32);return true;}
+const BOX_VIS=new Map();
+const HIDDEN=new THREE.Matrix4().makeScale(0,0,0);
+const BUSH={mesh:null,n:0,home:[]};
+const ease=(t)=>t*t*(3-2*t);
+function readPose(c){return{posts:c.posts.map(p=>({rx:p.rotation.x,rz:p.rotation.z,y:p.position.y})),roof:{x:c.roof.position.x,y:c.roof.position.y,z:c.roof.position.z,rx:c.roof.rotation.x,ry:c.roof.rotation.y,rz:c.roof.rotation.z}};}
+function applyPose(c,pose){c.posts.forEach((p,i)=>{const t=pose.posts[i]||{rx:0,rz:0,y:1.35};p.rotation.set(t.rx,0,t.rz);p.position.y=t.y;});const r=pose.roof;c.roof.position.set(r.x,r.y,r.z);c.roof.rotation.set(r.rx,r.ry,r.rz);}
+function lerpPose(a,b,k){return{posts:b.posts.map((t,i)=>{const s=a.posts[i]||t;return{rx:s.rx+(t.rx-s.rx)*k,rz:s.rz+(t.rz-s.rz)*k,y:s.y+(t.y-s.y)*k};}),roof:{x:a.roof.x+(b.roof.x-a.roof.x)*k,y:a.roof.y+(b.roof.y-a.roof.y)*k,z:a.roof.z+(b.roof.z-a.roof.z)*k,rx:a.roof.rx+(b.roof.rx-a.roof.rx)*k,ry:a.roof.ry+(b.roof.ry-a.roof.ry)*k,rz:a.roof.rz+(b.roof.rz-a.roof.rz)*k}};}
+// One broken post sags the roof toward that post. Both posts broken: the canopy falls onto the drive.
+// postIndex omitted knocks every post (a full collapse). upright puts posts back one at a time.
+export function knockCarport(i,dirX=1,dirZ=0,upright=false,postIndex=undefined){const c=CARPORTS[i];if(!c)return{ok:false};
+  if(upright&&postIndex===undefined)c.down=c.down.map(()=>false);
+  else if(upright)c.down[postIndex]=false;
+  else if(postIndex===undefined)c.down=c.down.map(()=>true);
+  else c.down[postIndex]=true;
+  const target=carportTarget(c.spec,c.down,[dirX,dirZ]);
+  const changed=target.phase!==c.phase;
+  c.from=readPose(c);c.to=target;c.phase=target.phase;c.poseT=0;c.dur=target.phase==='fall'?0.85:target.phase==='tilt'?0.55:0.4;
+  return{ok:true,changed,phase:target.phase};}
+export function animateCarports(dt){for(const c of CARPORTS){if(!c.to||c.poseT>=1)continue;c.poseT=Math.min(1,c.poseT+dt/(c.dur||0.5));applyPose(c,lerpPose(c.from,c.to,ease(c.poseT)));}}
+// Instanced street props (crates, fences, barriers, fountain stones) vanish when smashed and return with the prop.
+export function hideCityBox(b,upright=false){const rec=BOX_VIS.get(b);if(!rec)return false;rec.mesh.setMatrixAt(rec.i,upright?rec.home:HIDDEN);rec.mesh.instanceMatrix.needsUpdate=true;return true;}
+export function knockBush(i,upright=false){if(!BUSH.mesh||i<0||i>=BUSH.n)return false;BUSH.mesh.setMatrixAt(i,upright?BUSH.home[i]:HIDDEN);BUSH.mesh.instanceMatrix.needsUpdate=true;return true;}
 // 0.16.48: statues and fountain tops in roundabouts / the plaza fall over when a car smashes through, and stand back up
 const DECO=[];
 export function knockDeco(x,z,dirX,dirZ,upright=false){
@@ -96,13 +114,12 @@ export function buildCity(scene,boxes,shadows,quality='high'){
   const water=new THREE.MeshStandardMaterial({color:0x2f6f8f,roughness:0.08,metalness:0.2,transparent:true,opacity:0.85,emissive:0x0a2a3a,emissiveIntensity:0.4});
   const spray=new THREE.MeshBasicMaterial({color:0xe8f6ff,transparent:true,opacity:0.45,depthWrite:false});
   const bronze=new THREE.MeshStandardMaterial({color:0x8a6a3e,roughness:0.35,metalness:0.85});
-  function fountain(x,z,R){ // stone rim, water, a two-tier bowl and spray
-    const rim=new THREE.Mesh(new THREE.TorusGeometry(R,0.28,10,48),stone);rim.rotation.x=-Math.PI/2;rim.position.set(x,0.42,z);rim.castShadow=shadows;scene.add(rim);
-    const wall=new THREE.Mesh(new THREE.CylinderGeometry(R,R,0.42,48,1,true),stone);wall.position.set(x,0.21,z);scene.add(wall);
-    flat(new THREE.CircleGeometry(R,48),water,x,0.32,z);
-    // 0.16.48: the column, bowls and spray are one group that a car can knock over (knockDeco)
+  function fountain(x,z,R){ // stone rim, water, a two-tier bowl and spray — one group, so a car tips the whole basin
     const up=new THREE.Group();up.position.set(x,0,z);scene.add(up);
     const add=(m,px,py,pz)=>{m.position.set(px-x,py,pz-z);up.add(m);return m;};
+    const rim=new THREE.Mesh(new THREE.TorusGeometry(R,0.28,10,48),stone);rim.rotation.x=-Math.PI/2;rim.castShadow=shadows;add(rim,x,0.42,z);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(R,R,0.42,48,1,true),stone),x,0.21,z);
+    const disc=new THREE.Mesh(new THREE.CircleGeometry(R,48),water);disc.rotation.x=-Math.PI/2;add(disc,x,0.32,z);
     const col=add(new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.5,1.3,16),stone),x,0.65,z);col.castShadow=shadows;
     for(const [r,y] of [[R*0.42,1.3],[R*0.22,2.1]]){const bowl=add(new THREE.Mesh(new THREE.CylinderGeometry(r,r*0.55,0.3,28),stone),x,y,z);bowl.castShadow=shadows;
       const w=add(new THREE.Mesh(new THREE.CircleGeometry(r*0.9,28),water),x,y+0.16,z);w.rotation.x=-Math.PI/2;}
@@ -144,20 +161,20 @@ export function buildCity(scene,boxes,shadows,quality='high'){
    for(const cp of boxes.street?.carports||[]){const [a,b]=cp.roof,g=new THREE.Group(),cx=(a[0]+b[0])/2,cz=(a[2]+b[2])/2;g.position.set(cx,0,cz);
     const posts=cp.posts.map(([px,pz])=>{const m=new THREE.Mesh(new THREE.BoxGeometry(0.3,2.7,0.3),steel);m.position.set(px-cx,1.35,pz-cz);m.castShadow=shadows;g.add(m);return m;});
     const roof=new THREE.Mesh(new THREE.BoxGeometry(b[0]-a[0],b[1]-a[1],b[2]-a[2]),wood);roof.position.set(0,(a[1]+b[1])/2,0);roof.castShadow=shadows;roof.receiveShadow=shadows;g.add(roof);
-    scene.add(g);CARPORTS.push({g,posts,roof,postX:cp.posts[0][0]-cx,roofY:roof.position.y,cx,cz});}}
+    scene.add(g);CARPORTS.push({g,posts,roof,spec:cp,down:cp.posts.map(()=>false),phase:'stand',poseT:1,from:null,to:null,dur:0.5});}}
   const pl=boxes.street?.plaza;
   if(pl){flat(new THREE.CircleGeometry(pl.R,64),surfaceMaterial(0xbbb4a3),pl.p[0],0.05,pl.p[2]);flat(new THREE.RingGeometry(pl.R-0.35,pl.R,64),stone,pl.p[0],0.055,pl.p[2]);fountain(pl.p[0],pl.p[2],pl.basin);}
   const groups=new Map(),matrix=new THREE.Matrix4(),position=new THREE.Vector3(),scale=new THREE.Vector3(),rotation=new THREE.Quaternion();
   const crateArt=new THREE.TextureLoader().load('img/events/supply-frenzy/crate-tile.png');crateArt.colorSpace=THREE.SRGBColorSpace;
   const crateMat=new THREE.MeshStandardMaterial({map:crateArt,roughness:0.55,metalness:0.25});
-  const DRAWN_ELSEWHERE=new Set([0x71543b,0x5a4632,0x2c3035,0xc0392b]); // tree trunks, benches, traffic-light poles, swing posts
+  const DRAWN_ELSEWHERE=new Set([0x71543b,0x5a4632,0x2c3035,0xc0392b,0x454e55,0x9aa0a6,0x2980b9]); // trunks, benches, lights, swings, lamps, slide (street-visuals draws those)
   for(const b of [...boxes.filter(b=>!b.invisible&&!DRAWN_ELSEWHERE.has(b.color)),...boxes.decorations.filter(d=>!d.tree)]){ // tree trunks: drawn by nature.js
     if(!groups.has(b.color))groups.set(b.color,[]);groups.get(b.color).push(b);
   }
   for(const [color,list] of groups){
     const material=color===0xffb300?crateMat:surfaceMaterial(color);
     const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),material,list.length);
-    list.forEach((b,i)=>{position.set(...b.min.map((n,a)=>(n+b.max[a])/2));scale.set(...b.max.map((n,a)=>n-b.min[a]));matrix.compose(position,rotation,scale);mesh.setMatrixAt(i,matrix);});
+    list.forEach((b,i)=>{position.set(...b.min.map((n,a)=>(n+b.max[a])/2));scale.set(...b.max.map((n,a)=>n-b.min[a]));matrix.compose(position,rotation,scale);mesh.setMatrixAt(i,matrix);if(b.breakable)BOX_VIS.set(b,{mesh,i,home:matrix.clone()});});
     mesh.castShadow=shadows&&color!==0x56634c&&list.some(b=>b.max[1]-b.min[1]>0.2);mesh.receiveShadow=shadows;mesh.computeBoundingSphere();scene.add(mesh); // ground, kerbs and paint never cast shadows
   }
   // GTA-style trees: bark trunk + crowns of leaf cards (oak and conifer), swaying in the wind
@@ -170,5 +187,8 @@ export function buildCity(scene,boxes,shadows,quality='high'){
    const inst=new THREE.InstancedMesh(geo,mat,yards.length),m=new THREE.Matrix4(),pv=new THREE.Vector3(),q=new THREE.Quaternion(),sv=new THREE.Vector3();
    yards.forEach((b,i)=>{const[hx,,hz]=b.center;m.compose(pv.set(hx+2.5,0.012,hz),q,sv.set(b.floors?26:22,1,b.floors?22:17));inst.setMatrixAt(i,m);});
    inst.receiveShadow=shadows;inst.computeBoundingSphere();scene.add(inst);}
-  if(boxes.street)buildStreet(scene,boxes.street,{shadows}); // benches, traffic lights, playground, fountains
+  if(boxes.street?.bushes?.length){const list=boxes.street.bushes,geo=new THREE.IcosahedronGeometry(0.72,1),mat=surfaceMaterial(0x3f7a38),mesh=new THREE.InstancedMesh(geo,mat,list.length),home=[];
+    list.forEach((b,i)=>{matrix.compose(position.set(b.p[0],b.p[1],b.p[2]),rotation,scale.set(1,0.85,1));mesh.setMatrixAt(i,matrix);home.push(matrix.clone());});
+    mesh.castShadow=shadows;mesh.receiveShadow=shadows;mesh.computeBoundingSphere();scene.add(mesh);BUSH.mesh=mesh;BUSH.n=list.length;BUSH.home=home;}
+  if(boxes.street)buildStreet(scene,boxes.street,{shadows}); // benches, traffic lights, lamps, playground, fountains
 }
