@@ -450,7 +450,10 @@ export function createAdmin({ dataDir, rooms, sessions, economy, env = process.e
   const ready = Promise.race([
     (async () => {
       const [remoteStaff, remoteBans, remoteAudit] = await Promise.all([getDoc(fsStaff), getDoc(fsBase), getDoc(fsAudit)]);
-      if (remoteStaff && typeof remoteStaff === 'object' && !Array.isArray(remoteStaff)) {
+      // Without a service account the remote store answers anyone, so it may be writable by anyone: never take roles from it.
+      const trusted = Boolean((await headerFor(env)).Authorization);
+      if (!trusted && remoteStaff) console.error('Remote staff list ignored: set FIREBASE_SERVICE_ACCOUNT to restore it after a restart.');
+      if (trusted && remoteStaff && typeof remoteStaff === 'object' && !Array.isArray(remoteStaff)) {
         let added = false;
         for (const [e, v] of Object.entries(remoteStaff)) if (!(e in staff) && !OWNERS.includes(e)) { staff[e] = v; added = true; }
         if (added) { writeStaffFile(); for (const s of sessions) if (s.user) setRole(s, roleOf(s.user.email)); }

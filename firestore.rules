@@ -171,11 +171,28 @@ service cloud.firestore {
       allow read: if request.auth != null && request.auth.uid == uid;
     }
     match /users/{uid}/media/{id} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      // An entry may only point at the owner's own file, over https.
+      function mediaValid() {
+        let d = request.resource.data;
+        return d.keys().size() <= 24
+          && d.kind in ['image', 'video']
+          && d.name is string && d.name.size() <= 500
+          && d.path is string && d.path.size() <= 1024 && d.path.matches('users/' + uid + '/media/[^/]+')
+          && d.url is string && d.url.size() <= 4096 && d.url.matches('https://.*')
+          && d.size is number && d.size >= 0
+          && d.prompt is string && d.prompt.size() <= 20000;
+      }
+      allow read, delete: if signedInOwner(uid);
+      allow create, update: if signedInOwner(uid) && mediaValid();
     }
+    // Daily free-tier counters: they only go up, one at a time, and cannot be deleted, so a user cannot reset them.
     match /users/{uid}/usage/{day} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
-      allow read: if isAdmin();
+      function counter(key) { return request.resource.data.get(key, 0); }
+      function before(key) { return resource == null ? 0 : resource.data.get(key, 0); }
+      function step(key) { return counter(key) is int && counter(key) >= before(key) && counter(key) <= before(key) + 1; }
+      allow read: if signedInOwner(uid) || isAdmin();
+      allow create, update: if signedInOwner(uid) && day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}')
+        && request.resource.data.keys().hasOnly(['image', 'video']) && step('image') && step('video');
     }
     match /users/{uid}/account/{doc} {
       allow read: if request.auth != null && request.auth.uid == uid;
