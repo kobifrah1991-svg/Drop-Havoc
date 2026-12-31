@@ -84,7 +84,9 @@ public final class ApkInstaller {
     }
 
     private static HttpURLConnection open(String url) throws Exception {
+        if (!UpdateSource.allowed(url)) throw new Exception("source");
         for (int hop = 0; hop < 5; hop++) {
+            if (!UpdateSource.allowedRedirect(url)) throw new Exception("source");
             HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(15000); c.setReadTimeout(30000);

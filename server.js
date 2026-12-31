@@ -1,7 +1,8 @@
 // Drop Havoc game server: static files + WebSocket transport around shared/game.js.
 import { verifyFirebaseToken } from './firebase-auth.js';
 import { createAccountDeletion } from './account-delete.js';
-import { guardCall, requestPath } from './http-guard.js';
+import { guardCall, requestPath, clientIp, SECURITY_HEADERS } from './http-guard.js';
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -38,9 +39,6 @@ const DELETE_HEADERS = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
   'Cache-Control': 'no-store',
 };
-function clientIp(req) {
-  return (process.env.TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '') || req.socket.remoteAddress || '';
-}
 function readBody(req, limit = 4096) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -107,6 +105,7 @@ function handleRequest(req, res) {
 
 // One bad request must not crash the process. Malformed HTTP is a 400; a handler bug is a 500.
 const server = http.createServer((req, res) => {
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
   guardCall(() => handleRequest(req, res), (err) => {
     console.error('HTTP handler error:', err);
     if (!res.headersSent) { try { res.writeHead(500); res.end('error'); } catch { /* socket already closed */ } }
@@ -151,7 +150,7 @@ function newRoom(isPublic, mode = 'ffa', capacity=ROOM_SIZE, map = 'city', pass 
   if (mode === 'roam') map = 'city'; // free roam is the city (cars, civilians, the whole street)
   map = cleanMap(map); pass = cleanPass(pass);
   let code;
-  do code = Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+  do code = Array.from({ length: 5 }, () => CODE_CHARS[crypto.randomInt(CODE_CHARS.length)]).join('');
   while (rooms.has(code));
   const game = createGame({ map, capacity,bots: BOTS, difficulty: process.env.BOT_DIFFICULTY || 'easy', /* 0.16.42: online bots flow with players */ mode: MODES[mode] ? mode : 'ffa', onMatchEnd: (results) => payRewards(results, room), onLoot: (player,loot) => {const sess=[...sessions].find(s=>s.conn?.player()===player);if(sess){economy.loot(economy.accountId(sess),loot);sendProfile(sess);}}, onReport: (row) => {
     const sess = [...sessions].find((s) => s.conn?.player?.()?.accountId && s.conn.player().accountId === row.reporterId);
@@ -264,7 +263,7 @@ const TYPE_GAP_MS = { mapPing: 800, report: 10000, auth: 2000, league: 3000, inv
 wss.on('connection', (ws, req) => {
   ws.on('error', (err) => console.error('WebSocket error:', err && err.message));
   try {
-  const ip = (process.env.TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() : '') || req.socket.remoteAddress;
+  const ip = clientIp(req);
   const nIp = (connsByIp.get(ip) || 0) + 1;
   if (nIp > IP_CONN_LIMIT) { ws.close(1013, 'Too many connections'); return; }
   connsByIp.set(ip, nIp);
